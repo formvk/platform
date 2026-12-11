@@ -2,8 +2,8 @@ import { DatabaseSync } from 'node:sqlite'
 
 import type { SqlDatabase, SqlParameter } from '../ports/sql-database'
 
-/** Node 侧驱动：node:sqlite 是同步 API，这里按端口包成异步。 */
-export function createNodeSqlDatabase(filename: string): SqlDatabase {
+/** Node 侧驱动：内置 node:sqlite，按端口包成异步。 */
+export function createNodeSqliteDatabase(filename: string): SqlDatabase {
   const database = new DatabaseSync(filename)
   database.exec('PRAGMA journal_mode = WAL')
 

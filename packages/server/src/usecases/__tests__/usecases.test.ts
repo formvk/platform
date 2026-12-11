@@ -1,8 +1,9 @@
 import { expect, test } from 'vite-plus/test'
 
-import { migrate } from '../../db/migrations'
-import { createStatsRepository } from '../../db/stats-repository'
-import { createNodeSqlDatabase } from '../../node/node-sql-database'
+import { runMigrations } from '../../db/migrations'
+import { sqliteMigrations } from '../../db/sqlite/migrations'
+import { createSqliteStatsRepository } from '../../db/sqlite/stats-repository'
+import { createNodeSqliteDatabase } from '../../node/sqlite-database'
 import { createGetAdminSummary } from '../get-admin-summary'
 import { createGetGreeting } from '../get-greeting'
 
@@ -26,15 +27,15 @@ test('createGetAdminSummary 从统计仓储读取概览', async () => {
   await expect(getAdminSummary()).resolves.toBe(summary)
 })
 
-test('迁移按 user_version 建表并种入统计行', async () => {
-  const db = createNodeSqlDatabase(':memory:')
+test('迁移按 schema_migrations 建表并种入统计行', async () => {
+  const db = createNodeSqliteDatabase(':memory:')
 
-  await migrate(db)
-  await migrate(db)
+  await runMigrations(db, sqliteMigrations)
+  await runMigrations(db, sqliteMigrations)
 
-  const version = await db.get<{ user_version: number }>('PRAGMA user_version')
-  expect(version?.user_version).toBe(1)
-  await expect(createStatsRepository(db).getSummary()).resolves.toEqual({
+  const applied = await db.all<{ version: number }>('SELECT version FROM schema_migrations')
+  expect(applied).toEqual([{ version: 1 }])
+  await expect(createSqliteStatsRepository(db).getSummary()).resolves.toEqual({
     users: 128,
     forms: 36,
     submissions: 12048,
@@ -42,9 +43,9 @@ test('迁移按 user_version 建表并种入统计行', async () => {
 })
 
 test('transaction 提交后生效，异常时回滚', async () => {
-  const db = createNodeSqlDatabase(':memory:')
-  await migrate(db)
-  const stats = createStatsRepository(db)
+  const db = createNodeSqliteDatabase(':memory:')
+  await runMigrations(db, sqliteMigrations)
+  const stats = createSqliteStatsRepository(db)
 
   await db.transaction(async tx => {
     await tx.run('UPDATE app_stats SET users = 0 WHERE id = 1')

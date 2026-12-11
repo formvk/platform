@@ -72,11 +72,12 @@ VITE_LOCAL_SERVER=1 pnpm dev:pc      # mobile / admin 同理
 VITE_LOCAL_SERVER=1 pnpm build       # 未开启时本地服务代码会被 tree-shake 掉
 ```
 
-- 只共享 usecase / 仓储 / 迁移：Nest 用 `apps/server` 的控制器，浏览器用 `packages/server/src/browser/local-api.ts` 里独立的路由表；数据库访问统一走 `SqlDatabase` 端口（Node 侧 `node:sqlite`，浏览器侧 sqlite-wasm）。
+- 只共享 usecase / 仓储 / 迁移：Nest 用 `apps/server` 的控制器，浏览器用 `packages/server/src/browser/local-api.ts` 里独立的路由表。
+- 数据库访问统一走 `SqlDatabase` 端口：两端都是 SQLite（Node 侧 `node:sqlite`，浏览器侧 sqlite-wasm），查询层用 Drizzle（`sqlite-proxy` 适配该端口，schema/迁移在 `db/sqlite`）；迁移由 `runMigrations` 用 `schema_migrations` 表记录版本，SQLite DDL 保持幂等。
+- `apps/server` 的数据库文件位于 `apps/server/data/platform.sqlite`（已 gitignore），首次启动自动迁移；`packages/server` 的浏览器代码不得引入 Node API，Node 专用代码只放 `src/node`。
 - 每个页面加载时注册 `sw.js` 并启动一个专属 worker。worker 用 Web Locks（`platform-local-db-lock`）选主，leader 独占 OPFS 数据库（SAH Pool VFS）；其他标签页的 worker 通过 BroadcastChannel 把请求转发给 leader。leader 标签页关闭后锁释放，排队的 worker 自动接管并重新打开数据库。
 - `sw.js` 构建时由 `localServerPlugin()` 额外输出，dev 时由中间件实时转换 TS。找不到发起请求的页面、页面或 worker 超时时返回 `503`（`本地服务需要页面处于打开状态` / `本地服务未响应`）。
 - 无痕模式等 OPFS 不可用场景会退回内存数据库，此时数据不跨刷新保留。
-- `apps/server` 的数据库文件位于 `apps/server/data/platform.sqlite`（已 gitignore），首次启动自动迁移；`packages/server` 的浏览器代码不得引入 Node API，Node 专用代码只放 `src/node`。
 
 ## 编码约定
 

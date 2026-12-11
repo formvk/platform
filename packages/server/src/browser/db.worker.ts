@@ -1,4 +1,5 @@
-import { migrate } from '../db/migrations'
+import { runMigrations } from '../db/migrations'
+import { sqliteMigrations } from '../db/sqlite/migrations'
 import { createLocalApi, type LocalApiHandler, type LocalApiRequest, type LocalApiResponse } from './local-api'
 import { createOpfsSqlDatabase } from './opfs-database'
 import {
@@ -134,7 +135,7 @@ function sendToChannel(id: string, request: LocalApiRequest): Promise<LocalApiRe
 
 async function becomeLeader(): Promise<void> {
   const database = await createOpfsSqlDatabase()
-  await migrate(database)
+  await runMigrations(database, sqliteMigrations)
   handleLocalRequest = createLocalApi(database)
 }
 

@@ -1,32 +1,25 @@
 import type { SqlDatabase } from '../ports/sql-database'
 
-interface Migration {
+export interface Migration {
   version: number
   statements: readonly string[]
 }
 
-export const migrations: readonly Migration[] = [
-  {
-    version: 1,
-    statements: [
-      `CREATE TABLE app_stats (
-        id INTEGER PRIMARY KEY CHECK (id = 1),
-        users INTEGER NOT NULL,
-        forms INTEGER NOT NULL,
-        submissions INTEGER NOT NULL
-      )`,
-      `INSERT INTO app_stats (id, users, forms, submissions) VALUES (1, 128, 36, 12048)`,
-    ],
-  },
-]
+const MIGRATIONS_TABLE = `CREATE TABLE IF NOT EXISTS schema_migrations (
+  version INTEGER PRIMARY KEY,
+  applied_at VARCHAR(32) NOT NULL
+)`
 
-/** 以 PRAGMA user_version 记录版本，逐个执行未应用的迁移。 */
-export async function migrate(db: SqlDatabase): Promise<void> {
-  const row = await db.get<{ user_version: number }>('PRAGMA user_version')
-  const currentVersion = row?.user_version ?? 0
+/** 与方言无关的迁移执行器：用 schema_migrations 表记录已应用的版本。 */
+export async function runMigrations(db: SqlDatabase, migrations: readonly Migration[]): Promise<void> {
+  await db.exec(MIGRATIONS_TABLE)
+
+  const applied = new Set(
+    (await db.all<{ version: number }>('SELECT version FROM schema_migrations')).map(row => row.version)
+  )
 
   for (const migration of migrations) {
-    if (migration.version <= currentVersion) {
+    if (applied.has(migration.version)) {
       continue
     }
 
@@ -34,8 +27,10 @@ export async function migrate(db: SqlDatabase): Promise<void> {
       for (const statement of migration.statements) {
         await tx.exec(statement)
       }
-      // PRAGMA 不支持绑定参数，版本号来自本地常量
-      await tx.exec(`PRAGMA user_version = ${migration.version}`)
+      await tx.run('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)', [
+        migration.version,
+        new Date().toISOString(),
+      ])
     })
   }
 }

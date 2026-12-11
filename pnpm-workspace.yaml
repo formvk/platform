@@ -18,6 +18,7 @@ catalog:
   '@vitejs/plugin-react': ^6.3.1
   antd: ^6.7.1
   antd-mobile: ^5.43.0
+  drizzle-orm: ^0.45.4
   less: ^4.9.1
   postcss-less: ^8.1.0
   react: ^19.3.1

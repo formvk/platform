@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "@platform/types": "workspace:*",
-    "@sqlite.org/sqlite-wasm": "catalog:"
+    "@sqlite.org/sqlite-wasm": "catalog:",
+    "drizzle-orm": "catalog:"
   }
 }

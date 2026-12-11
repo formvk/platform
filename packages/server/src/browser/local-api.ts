@@ -1,4 +1,4 @@
-import { createStatsRepository } from '../db/stats-repository'
+import { createSqliteStatsRepository } from '../db/sqlite/stats-repository'
 import { systemClock } from '../ports/clock'
 import type { SqlDatabase } from '../ports/sql-database'
 import { createGetAdminSummary } from '../usecases/get-admin-summary'
@@ -27,7 +27,7 @@ interface Route {
 /** 浏览器侧独立的路由表：只复用 usecase，不复用 Nest 的控制器。 */
 export function createLocalApi(database: SqlDatabase): LocalApiHandler {
   const getGreeting = createGetGreeting(systemClock)
-  const getAdminSummary = createGetAdminSummary(createStatsRepository(database))
+  const getAdminSummary = createGetAdminSummary(createSqliteStatsRepository(database))
 
   const routes: readonly Route[] = [
     { method: 'GET', path: '/api/hello', handle: () => getGreeting() },
