@@ -121,6 +121,7 @@ pnpm build
 ```
 
 - 单元测试只测纯方法/纯函数，不为展示型组件补渲染测试。
+- 单测文件放在被测模块同级的 `__tests__` 目录，命名 `<模块>.test.ts`，如 `src/db/sqlite/__tests__/stats-repository.test.ts`；不放仓库根或单独的 `test/` 目录，也不进构建产物（`tsconfig.build.json` 已排除 `src/**/__tests__/**`）。
 - 配置端与移动端涉及同一能力时，保持与 PC 端逻辑一致。
 - 不要自动执行 `git commit` / `git push`，除非明确要求。
 
