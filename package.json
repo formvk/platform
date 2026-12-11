@@ -11,10 +11,11 @@
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "lint": "vp lint",
+    "lint:css": "stylelint \"{apps,packages}/**/*.less\" --max-warnings 0",
     "lint:fix": "vp lint --fix-dangerously",
     "fmt": "vp fmt",
     "fmt:check": "vp fmt --check",
-    "check": "vp check",
+    "check": "vp check && pnpm lint:css",
     "test": "vp test run",
     "prepare": "vp config"
   },
@@ -24,6 +25,8 @@
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
     "less": "catalog:",
+    "postcss-less": "catalog:",
+    "stylelint": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vite-plus": "catalog:"

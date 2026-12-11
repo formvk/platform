@@ -49,7 +49,8 @@ pnpm dev:server      # NestJS，http://localhost:3000
 pnpm dev:pc          # http://localhost:5173
 pnpm dev:mobile      # http://localhost:5174
 pnpm dev:admin       # http://localhost:5175
-pnpm check           # 格式化 + Lint + 类型检查
+pnpm check           # 格式化 + Lint + 类型检查 + 样式检查
+pnpm lint:css        # stylelint 校验 Less 类名前缀
 pnpm test            # vp test run
 pnpm typecheck       # 递归执行各包 tsc --noEmit
 pnpm build           # 递归构建三个前端与 server
@@ -61,10 +62,25 @@ pnpm build           # 递归构建三个前端与 server
 
 - TypeScript 保持 strict，不使用 `any` 逃逸；组件 props 抽成命名类型，函数形参写 `props` 后在函数体内访问。
 - 组件目录结构：`index.tsx`（实现）+ `style.less`（样式），复杂组件再拆 `types.ts` / `schema.tsx`。
-- Less 只写组件局部样式，类名带组件前缀；全局样式只放在 `apps/*/src/style.less`。
+- 组件内声明 `const prefixCls = 'vk-xxx'`（按所在端前缀），子级类名用模板字符串拼接，如 `className={`${prefixCls}__header`}`，不手写完整类名字符串。
+- Less 只写组件局部样式；全局样式只放在 `apps/*/src/style.less`，类名前缀见下方「CSS 类名前缀」。
 - 纯 UI 动作（按钮、插槽内容）直接写在 JSX 中，不为此新增 schema 字段或无意义的中间组件。
 - 注释只在逻辑不自明时添加，使用中文。
 - 服务端构造函数注入的类必须保留值导入（依赖 `design:paramtypes` 元数据），只有纯类型才用 `import type`。
+
+## CSS 类名前缀
+
+| 端             | 前缀   | 位置                              | 示例                |
+| -------------- | ------ | --------------------------------- | ------------------- |
+| PC             | `vk-`  | `apps/pc`、`packages/pc`          | `vk-home__header`   |
+| 移动端         | `vkm-` | `apps/mobile`、`packages/mobile`  | `vkm-home__body`    |
+| 配置后台 PC    | `va-`  | `apps/admin`、`packages/admin/pc` | `va-home__stats`    |
+| 配置后台移动端 | `vam-` | `packages/admin/mobile`           | `vam-home__actions` |
+
+- 结构统一为 `前缀 + 块 + BEM 元素/修饰符`：`__` 表示元素、`--` 表示修饰符。
+- 类名必须与所在端前缀一致，不允许跨端复用类名或省略前缀。
+- Less 选择器统一写完整类名（如 `.vk-home__header`），不要用 `&__` 拼接，确保每个类名都能被 stylelint 校验。
+- 前缀与 BEM 结构由根 `stylelint.config.mjs` 的 `selector-class-pattern` 按目录强制，`pnpm lint:css`（已并入 `pnpm check`）会直接报错。
 
 ## types 包特例
 
@@ -76,7 +92,8 @@ pnpm build           # 递归构建三个前端与 server
 
 ```bash
 pnpm install
-pnpm check          # 必须 0 warning、0 error
+pnpm check          # 必须 0 warning、0 error（含 stylelint）
+pnpm lint:css
 pnpm test
 pnpm typecheck
 pnpm build

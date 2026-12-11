@@ -6,6 +6,8 @@ import './style.less'
 
 const { Paragraph, Text, Title } = Typography
 
+const prefixCls = 'vk-home'
+
 export interface HomePageProps {
   onEnter?: () => void
 }
@@ -14,17 +16,19 @@ export function HomePage(props: HomePageProps) {
   const { data, loading, error, reload } = useGreeting()
 
   return (
-    <main className="pc-home">
-      <header className="pc-home__header">
+    <main className={prefixCls}>
+      <header className={`${prefixCls}__header`}>
         <Tag color="blue">PC</Tag>
-        <Title level={2}>Formvk Platform</Title>
+        <Title className={`${prefixCls}__title`} level={2}>
+          Formvk Platform
+        </Title>
         <Paragraph type="secondary">
           页面位于 @platform/pc，模型与 hooks 位于 @platform/core，公用能力来自 @platform/components 与
           @platform/hooks。
         </Paragraph>
       </header>
 
-      <Card className="pc-home__card" title="服务端联通性">
+      <Card className={`${prefixCls}__card`} title="服务端联通性">
         {loading ? <Text type="secondary">正在请求 /api/hello ...</Text> : null}
         {!loading && error != null ? (
           <Text type="danger">{error instanceof Error ? error.message : '请求失败'}</Text>
@@ -32,14 +36,14 @@ export function HomePage(props: HomePageProps) {
         {!loading && error == null && data ? (
           <Space direction="vertical" size={4}>
             <Space>
-              <IconCheck className="pc-home__icon" />
+              <IconCheck className={`${prefixCls}__icon`} />
               <Text strong>{data.message}</Text>
             </Space>
             <Text type="secondary">服务端时间：{data.time}</Text>
           </Space>
         ) : null}
 
-        <div className="pc-home__actions">
+        <div className={`${prefixCls}__actions`}>
           <Space>
             <Button type="primary" loading={loading} onClick={reload}>
               重新请求

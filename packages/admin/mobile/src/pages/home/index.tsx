@@ -4,11 +4,13 @@ import { Button, List, NavBar } from 'antd-mobile'
 
 import './style.less'
 
+const prefixCls = 'vam-home'
+
 export function AdminMobileHomePage() {
   const { data, loading, error, reload } = useAdminSummary()
 
   return (
-    <div className="admin-mobile">
+    <div className={prefixCls}>
       <NavBar backIcon={false}>Formvk Admin</NavBar>
 
       <List header="概览">
@@ -18,10 +20,10 @@ export function AdminMobileHomePage() {
       </List>
 
       {error != null ? (
-        <div className="admin-mobile__error">{error instanceof Error ? error.message : '请求失败'}</div>
+        <div className={`${prefixCls}__error`}>{error instanceof Error ? error.message : '请求失败'}</div>
       ) : null}
 
-      <div className="admin-mobile__actions">
+      <div className={`${prefixCls}__actions`}>
         <Button block color="primary" loading={loading} onClick={reload}>
           刷新数据
         </Button>

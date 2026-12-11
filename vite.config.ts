@@ -51,7 +51,8 @@ export default defineConfig({
   },
   staged: {
     '*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}': ['vp lint --fix', 'vp fmt'],
-    '*.{json,jsonc,md,mdx,css,less,scss,html,yml,yaml}': ['vp fmt'],
+    '*.less': ['stylelint --fix', 'vp fmt'],
+    '*.{json,jsonc,md,mdx,css,scss,html,yml,yaml}': ['vp fmt'],
   },
   test: {
     exclude: ['**/node_modules/**', '**/dist/**'],
