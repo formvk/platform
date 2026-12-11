@@ -1,0 +1,35 @@
+{
+  "name": "@platform/monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev:pc": "pnpm --filter @platform/app-pc dev",
+    "dev:mobile": "pnpm --filter @platform/app-mobile dev",
+    "dev:admin": "pnpm --filter @platform/app-admin dev",
+    "dev:server": "pnpm --filter @platform/server dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "vp lint",
+    "lint:fix": "vp lint --fix-dangerously",
+    "fmt": "vp fmt",
+    "fmt:check": "vp fmt --check",
+    "check": "vp check",
+    "test": "vp test run",
+    "prepare": "vp config"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "less": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vite-plus": "catalog:"
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "packageManager": "pnpm@12.29.0"
+}

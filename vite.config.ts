@@ -1,0 +1,52 @@
+import { defineConfig } from 'vite-plus'
+
+export default defineConfig({
+  fmt: {
+    printWidth: 120,
+    tabWidth: 2,
+    useTabs: false,
+    singleQuote: true,
+    semi: false,
+    trailingComma: 'es5',
+    bracketSpacing: true,
+    arrowParens: 'avoid',
+    sortImports: true,
+    sortPackageJson: true,
+    ignorePatterns: ['**/dist/**', '**/node_modules/**'],
+  },
+  lint: {
+    plugins: ['eslint', 'typescript', 'import', 'react'],
+    env: {
+      browser: true,
+      node: true,
+    },
+    ignorePatterns: ['**/dist/**'],
+    rules: {
+      'react/rules-of-hooks': 'error',
+      'react/only-export-components': ['warn', { allowConstantExport: true }],
+      'typescript/consistent-type-imports': 'warn',
+      'typescript/no-explicit-any': 'warn',
+      'eslint/no-unused-vars': ['warn', { argsIgnorePattern: '^_', caughtErrors: 'none' }],
+      'import/no-duplicates': 'warn',
+      'vite-plus/prefer-vite-plus-imports': 'error',
+    },
+    jsPlugins: [{ name: 'vite-plus', specifier: 'vite-plus/oxlint-plugin' }],
+    options: { typeAware: true, typeCheck: true },
+    overrides: [
+      {
+        // Nest 的构造函数注入依赖 design:paramtypes 元数据，被注入的类必须保留值导入
+        files: ['apps/server/**'],
+        rules: {
+          'typescript/consistent-type-imports': 'off',
+        },
+      },
+    ],
+  },
+  staged: {
+    '*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}': ['vp lint --fix', 'vp fmt'],
+    '*.{json,jsonc,md,mdx,css,less,scss,html,yml,yaml}': ['vp fmt'],
+  },
+  test: {
+    exclude: ['**/node_modules/**', '**/dist/**'],
+  },
+})

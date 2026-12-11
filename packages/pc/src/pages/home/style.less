@@ -1,0 +1,29 @@
+@page-max-width: 880px;
+@card-radius: 12px;
+
+.pc-home {
+  max-width: @page-max-width;
+  margin: 0 auto;
+  padding: 64px 24px;
+
+  &__header {
+    margin-bottom: 24px;
+
+    h2 {
+      margin: 8px 0;
+    }
+  }
+
+  &__card {
+    border-radius: @card-radius;
+  }
+
+  &__icon {
+    color: #52c41a;
+    font-size: 16px;
+  }
+
+  &__actions {
+    margin-top: 24px;
+  }
+}
