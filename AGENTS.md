@@ -46,9 +46,9 @@ React 19、antd 6（PC 与配置后台）、antd-mobile 5（移动端）、NestJ
 ```bash
 pnpm install
 pnpm dev:server      # NestJS，http://localhost:3000
-pnpm dev:pc          # http://localhost:5173
-pnpm dev:mobile      # http://localhost:5174
-pnpm dev:admin       # http://localhost:5175
+pnpm dev:pc          # http://localhost:5200
+pnpm dev:mobile      # http://localhost:5210
+pnpm dev:admin       # http://localhost:5220
 pnpm check           # 格式化 + Lint + 类型检查 + 样式检查
 pnpm lint:css        # stylelint 校验 Less 类名前缀
 pnpm test            # vp test run

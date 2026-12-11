@@ -4,7 +4,7 @@ import { defineConfig, lazyPlugins } from 'vite-plus'
 export default defineConfig({
   plugins: lazyPlugins(() => [react()]),
   server: {
-    port: 5174,
+    port: 5210,
     proxy: {
       '/api': {
         target: 'http://localhost:3000',
