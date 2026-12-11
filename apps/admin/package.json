@@ -12,6 +12,7 @@
   "dependencies": {
     "@platform/admin-pc": "workspace:*",
     "@platform/components": "workspace:*",
+    "@platform/server": "workspace:*",
     "antd": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:"

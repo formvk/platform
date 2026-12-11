@@ -9,7 +9,7 @@ apps/
   pc/        PC 端运行时壳（入口、全局样式）
   mobile/    移动端运行时壳
   admin/     配置后台 PC 运行时壳
-  server/    NestJS API（全局前缀 /api，端口 3000）
+  server/    NestJS 运行时壳（NodeAdapter、模块、控制器，端口 3000）
 packages/
   shared/         所有端公用的工具方法，无框架依赖
   types/          所有端基础公用类型（仅类型，无运行时产物）
@@ -21,31 +21,34 @@ packages/
   admin/core/     配置后台模型与 hooks
   admin/pc/       配置后台 PC 页面
   admin/mobile/   配置后台移动端页面
+  server/         服务端核心逻辑（usecases、ports、db 迁移与仓储、Node 驱动、浏览器内运行时）
 ```
 
 依赖方向：
 
 ```
+apps/server → packages/server → packages/types
 apps/* → packages/{pc,mobile} / packages/admin/{pc,mobile} → core / admin-core → hooks / components / shared / types
+apps/pc|mobile|admin → @platform/server/browser（浏览器内本地服务：Service Worker、Worker、注册器与 Vite 插件）
 ```
 
-- 服务端只允许 `import type` 引用 `@platform/types`，不得引用任何前端包。
+- 业务用例（usecases）与端口（ports）统一放 `packages/server`，不得依赖 Nest 或 Node API；Nest 模块、控制器等运行时装配保留在 `apps/server`；服务端可依赖 `@platform/types`，前后端包之间不得互相引用。
 - 页面与 UI 放 `packages/{pc,mobile,admin/pc,admin/mobile}`，数据与 hooks 放 `core` / `admin/core`，跨端通用能力下沉到 `shared` / `hooks` / `components`，跨端类型放 `types`。
 
 ## 技术栈与工具链
 
-React 19、antd 6（PC 与配置后台）、antd-mobile 5（移动端）、NestJS 12、Less、Vite+（`vp` CLI）。
+React 19、antd 6（PC 与配置后台）、antd-mobile 5（移动端）、NestJS 12（`@nestjs/platform-node` / `NodeAdapter`）、Less、Vite+（`vp` CLI）。
 
 - 统一使用 `vp`：`vp dev` / `vp build` / `vp check` / `vp lint` / `vp fmt` / `vp test`。不要新增独立的 vite / vitest / eslint / prettier 配置文件。
 - 测试统一从 `vite-plus/test` 引入 `expect` / `test`，不要额外声明 vitest 依赖。
 - 依赖版本统一写在 `pnpm-workspace.yaml` 的 catalog，包内用 `catalog:`；typescript、vite、vite-plus、less、@types/* 等公共构建与类型依赖只放根目录 `devDependencies`。
-- 所有内部包命名为 `@platform/*` 且 `private: true`，`exports` 直指 `src/index.ts`，源码直连、无预构建步骤；跨包引用一律使用包名，不要配置路径别名或写相对路径。
+- 所有内部包命名为 `@platform/*` 且 `private: true`，`exports` 直指 `src/index.ts`，源码直连、无预构建步骤；跨包引用一律使用包名，不要配置路径别名或写相对路径。唯一例外是 `@platform/server`：Nest 运行时无法直接执行 TS，该包由 `tsc` 编译到 `dist`，`exports` 指向 `dist/index.js` 与 `dist/index.d.ts`。
 
 ## 常用命令
 
 ```bash
 pnpm install
-pnpm dev:server      # NestJS，http://localhost:3000
+pnpm dev:server      # NestJS，http://localhost:3000（先构建 packages/server，再并行 watch）
 pnpm dev:pc          # http://localhost:5200
 pnpm dev:mobile      # http://localhost:5210
 pnpm dev:admin       # http://localhost:5220
@@ -53,10 +56,27 @@ pnpm check           # 格式化 + Lint + 类型检查 + 样式检查
 pnpm lint:css        # stylelint 校验 Less 类名前缀
 pnpm test            # vp test run
 pnpm typecheck       # 递归执行各包 tsc --noEmit
-pnpm build           # 递归构建三个前端与 server
+pnpm build           # 递归构建三个前端与 server（pnpm 按依赖顺序先构建 packages/server）
 ```
 
+修改 `packages/server` 后需重启 `apps/server` 进程（Nest watch 不监听依赖包）；浏览器侧源码由 Vite 直接消费会热更新，改动 Vite 插件或依赖清单时才需重启前端 dev server。
+
 三个前端 dev server 均已把 `/api` 代理到 `http://localhost:3000`。
+
+## 浏览器内本地服务
+
+设置 `VITE_LOCAL_SERVER=1` 后，同源 `/api` 请求改由浏览器内的 SQLite（OPFS）处理，无需启动 `apps/server`：
+
+```bash
+VITE_LOCAL_SERVER=1 pnpm dev:pc      # mobile / admin 同理
+VITE_LOCAL_SERVER=1 pnpm build       # 未开启时本地服务代码会被 tree-shake 掉
+```
+
+- 只共享 usecase / 仓储 / 迁移：Nest 用 `apps/server` 的控制器，浏览器用 `packages/server/src/browser/local-api.ts` 里独立的路由表；数据库访问统一走 `SqlDatabase` 端口（Node 侧 `node:sqlite`，浏览器侧 sqlite-wasm）。
+- 每个页面加载时注册 `sw.js` 并启动一个专属 worker。worker 用 Web Locks（`platform-local-db-lock`）选主，leader 独占 OPFS 数据库（SAH Pool VFS）；其他标签页的 worker 通过 BroadcastChannel 把请求转发给 leader。leader 标签页关闭后锁释放，排队的 worker 自动接管并重新打开数据库。
+- `sw.js` 构建时由 `localServerPlugin()` 额外输出，dev 时由中间件实时转换 TS。找不到发起请求的页面、页面或 worker 超时时返回 `503`（`本地服务需要页面处于打开状态` / `本地服务未响应`）。
+- 无痕模式等 OPFS 不可用场景会退回内存数据库，此时数据不跨刷新保留。
+- `apps/server` 的数据库文件位于 `apps/server/data/platform.sqlite`（已 gitignore），首次启动自动迁移；`packages/server` 的浏览器代码不得引入 Node API，Node 专用代码只放 `src/node`。
 
 ## 编码约定
 
@@ -66,7 +86,7 @@ pnpm build           # 递归构建三个前端与 server
 - Less 只写组件局部样式；全局样式只放在 `apps/*/src/style.less`，类名前缀见下方「CSS 类名前缀」。
 - 纯 UI 动作（按钮、插槽内容）直接写在 JSX 中，不为此新增 schema 字段或无意义的中间组件。
 - 注释只在逻辑不自明时添加，使用中文。
-- 服务端构造函数注入的类必须保留值导入（依赖 `design:paramtypes` 元数据），只有纯类型才用 `import type`。
+- 服务端构造函数注入的类必须保留值导入（依赖 `design:paramtypes` 元数据），只有纯类型才用 `import type`；`apps/server` 已关闭 `consistent-type-imports` 自动修复，避免被误改成 `import type`。
 
 ## CSS 类名前缀
 

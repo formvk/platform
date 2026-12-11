@@ -1,13 +1,12 @@
 import { Controller, Get } from '@nestjs/common'
+import { createGetGreeting, systemClock } from '@platform/server'
 
-import { AppService } from './app.service'
+const getGreeting = createGetGreeting(systemClock)
 
 @Controller()
 export class AppController {
-  constructor(private readonly appService: AppService) {}
-
   @Get('hello')
   getHello() {
-    return this.appService.getGreeting()
+    return getGreeting()
   }
 }

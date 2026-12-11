@@ -1,13 +1,13 @@
-import { Controller, Get } from '@nestjs/common'
+import { Controller, Get, Inject } from '@nestjs/common'
 
-import { AdminService } from './admin.service'
+import { GET_ADMIN_SUMMARY, type GetAdminSummary } from './admin.tokens'
 
 @Controller('admin')
 export class AdminController {
-  constructor(private readonly adminService: AdminService) {}
+  constructor(@Inject(GET_ADMIN_SUMMARY) private readonly getAdminSummary: GetAdminSummary) {}
 
   @Get('stats')
   getStats() {
-    return this.adminService.getSummary()
+    return this.getAdminSummary()
   }
 }

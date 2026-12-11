@@ -1,5 +1,5 @@
 {
-  "name": "@platform/server",
+  "name": "@platform/app-server",
   "version": "0.0.0",
   "private": true,
   "scripts": {
@@ -11,7 +11,8 @@
   "dependencies": {
     "@nestjs/common": "catalog:",
     "@nestjs/core": "catalog:",
-    "@nestjs/platform-express": "catalog:",
+    "@nestjs/platform-node": "catalog:",
+    "@platform/server": "workspace:*",
     "@platform/types": "workspace:*",
     "reflect-metadata": "catalog:",
     "rxjs": "catalog:"
@@ -19,7 +20,6 @@
   "devDependencies": {
     "@nestjs/cli": "catalog:",
     "@nestjs/schematics": "catalog:",
-    "@types/express": "catalog:",
     "@types/node": "catalog:"
   }
 }

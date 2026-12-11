@@ -12,6 +12,7 @@
   "dependencies": {
     "@platform/components": "workspace:*",
     "@platform/mobile": "workspace:*",
+    "@platform/server": "workspace:*",
     "antd-mobile": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:"
