@@ -40,6 +40,13 @@ export default defineConfig({
           'typescript/consistent-type-imports': 'off',
         },
       },
+      {
+        // types 包会被服务端 nodenext 编译直接读取，内部相对导入必须带 .js 扩展名
+        files: ['packages/types/**'],
+        rules: {
+          'import/extensions': ['error', 'ignorePackages'],
+        },
+      },
     ],
   },
   staged: {

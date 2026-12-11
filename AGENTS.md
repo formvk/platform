@@ -1,0 +1,94 @@
+# AGENTS.md
+
+本文件记录本仓库的协作约定，改动代码前请先阅读。
+
+## 仓库结构
+
+```
+apps/
+  pc/        PC 端运行时壳（入口、全局样式）
+  mobile/    移动端运行时壳
+  admin/     配置后台 PC 运行时壳
+  server/    NestJS API（全局前缀 /api，端口 3000）
+packages/
+  shared/         所有端公用的工具方法，无框架依赖
+  types/          所有端基础公用类型（仅类型，无运行时产物）
+  hooks/          所有端公用的 React hooks
+  components/     所有端公用的组件与 icons
+  core/           应用模型与 hooks
+  pc/             应用 PC 页面
+  mobile/         应用移动端页面
+  admin/core/     配置后台模型与 hooks
+  admin/pc/       配置后台 PC 页面
+  admin/mobile/   配置后台移动端页面
+```
+
+依赖方向：
+
+```
+apps/* → packages/{pc,mobile} / packages/admin/{pc,mobile} → core / admin-core → hooks / components / shared / types
+```
+
+- 服务端只允许 `import type` 引用 `@platform/types`，不得引用任何前端包。
+- 页面与 UI 放 `packages/{pc,mobile,admin/pc,admin/mobile}`，数据与 hooks 放 `core` / `admin/core`，跨端通用能力下沉到 `shared` / `hooks` / `components`，跨端类型放 `types`。
+
+## 技术栈与工具链
+
+React 19、antd 6（PC 与配置后台）、antd-mobile 5（移动端）、NestJS 12、Less、Vite+（`vp` CLI）。
+
+- 统一使用 `vp`：`vp dev` / `vp build` / `vp check` / `vp lint` / `vp fmt` / `vp test`。不要新增独立的 vite / vitest / eslint / prettier 配置文件。
+- 测试统一从 `vite-plus/test` 引入 `expect` / `test`，不要额外声明 vitest 依赖。
+- 依赖版本统一写在 `pnpm-workspace.yaml` 的 catalog，包内用 `catalog:`；typescript、vite、vite-plus、less、@types/* 等公共构建与类型依赖只放根目录 `devDependencies`。
+- 所有内部包命名为 `@platform/*` 且 `private: true`，`exports` 直指 `src/index.ts`，源码直连、无预构建步骤；跨包引用一律使用包名，不要配置路径别名或写相对路径。
+
+## 常用命令
+
+```bash
+pnpm install
+pnpm dev:server      # NestJS，http://localhost:3000
+pnpm dev:pc          # http://localhost:5173
+pnpm dev:mobile      # http://localhost:5174
+pnpm dev:admin       # http://localhost:5175
+pnpm check           # 格式化 + Lint + 类型检查
+pnpm test            # vp test run
+pnpm typecheck       # 递归执行各包 tsc --noEmit
+pnpm build           # 递归构建三个前端与 server
+```
+
+三个前端 dev server 均已把 `/api` 代理到 `http://localhost:3000`。
+
+## 编码约定
+
+- TypeScript 保持 strict，不使用 `any` 逃逸；组件 props 抽成命名类型，函数形参写 `props` 后在函数体内访问。
+- 组件目录结构：`index.tsx`（实现）+ `style.less`（样式），复杂组件再拆 `types.ts` / `schema.tsx`。
+- Less 只写组件局部样式，类名带组件前缀；全局样式只放在 `apps/*/src/style.less`。
+- 纯 UI 动作（按钮、插槽内容）直接写在 JSX 中，不为此新增 schema 字段或无意义的中间组件。
+- 注释只在逻辑不自明时添加，使用中文。
+- 服务端构造函数注入的类必须保留值导入（依赖 `design:paramtypes` 元数据），只有纯类型才用 `import type`。
+
+## types 包特例
+
+服务端以 nodenext 编译会直接读取 `packages/types` 源码，因此该包内部的相对导入必须带 `.js` 扩展名（如 `export * from './api.js'`）。该约束由根 `vite.config.ts` 中针对 `packages/types/**` 的 `import/extensions: ['error', 'ignorePackages']` 规则强制，`pnpm check` 会直接报错；其余包仍使用无扩展名导入。
+
+## 质量门禁
+
+提交前确保以下命令全部通过：
+
+```bash
+pnpm install
+pnpm check          # 必须 0 warning、0 error
+pnpm test
+pnpm typecheck
+pnpm build
+```
+
+- 单元测试只测纯方法/纯函数，不为展示型组件补渲染测试。
+- 配置端与移动端涉及同一能力时，保持与 PC 端逻辑一致。
+- 不要自动执行 `git commit` / `git push`，除非明确要求。
+
+## 新增包清单
+
+1. `package.json`：`name`（`@platform/*`）、`private: true`、`type: module`、`exports` 指向 `src/index.ts`、`scripts.typecheck: "tsc --noEmit"`。
+2. `tsconfig.json`：`extends` 根 `tsconfig.json`（`packages/admin/*` 下为 `../../../tsconfig.json`），按需补 `lib` / `jsx` / `types`。
+3. `src/index.ts`：barrel 导出。
+4. `pnpm-workspace.yaml` 的 `packages` 已覆盖 `apps/*`、`packages/*`、`packages/admin/*`，新增目录无需改 workspace 配置。
