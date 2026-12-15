@@ -65,7 +65,7 @@ src/
 
 ## 技术栈与工具链
 
-React 19、antd 6（PC 与配置后台）、antd-mobile 5（移动端）、NestJS 12（`@nestjs/platform-node` / `NodeAdapter`）、Less、Vite+（`vp` CLI）。
+React 19、React Router 8（`react-router`）、antd 6（PC 与配置后台）、antd-mobile 5（移动端）、NestJS 12（`@nestjs/platform-node` / `NodeAdapter`）、Less、Vite+（`vp` CLI）。
 
 - 统一使用 `vp`：`vp dev` / `vp build` / `vp check` / `vp lint` / `vp fmt` / `vp test`。不要新增独立的 vite / vitest / eslint / prettier 配置文件。
 - 测试统一从 `vite-plus/test` 引入 `expect` / `test`，不要额外声明 vitest 依赖。
@@ -115,8 +115,17 @@ pnpm build           # 递归构建入口、四个前端与 server（pnpm 按依
 - 每个 app 都会输出可直接部署的 `index.html`，同时暴露 `./App` 与 `remoteEntry.js` 供入口加载；`react` / `react-dom` 作为 shared 单例。
 - 接口统一为 `/platform/api/*`：`portal` 与各 remote 的 dev/preview 都配置了到 `localhost:3000` 的代理（重写去掉 `/platform`）。
 - 各 app 的 `base` 必须与上表一致（如 `/platform/pc/`、`/platform/admin/pc/`），路径变化时同步修改 `portal/vite.config.ts` 与对应 app 的 `base`。
-- 在入口内命中的路径规则：`/platform/admin/*` 归 admin 组（`/m` → adminM、`/pc` → admin，其余按 UA），其余路径按 UA 在 pc / m 之间选择。
+- 入口路径按段边界匹配：`/platform/pc` 或以 `/platform/pc/` 开头才算命中，`/platform/pc-other` 不算。
+- 命不中具体端的 `/platform` 路径（`/platform`、`/platform/admin` 及其子路径）不改 URL，直接按 UA 加载对应聚合组：pc / m 之间按设备选择，admin / adminM 之间按设备选择。
+- 各端路由的 basename 按「自身 base → 聚合前缀」计算：pathname 命中自身 base（如 `/platform/pc/`）用该 base，否则退回归属的聚合前缀（pc / m 是 `/platform/`，admin / adminM 是 `/platform/admin/`），实现为 `@platform/shared` 的 `resolveRouterBase`。这样同一套路由表在 `/platform/settings` 与 `/platform/pc/settings` 下都能命中，且深链刷新由 GitHub Pages 根 `404.html` 回落入口再加载对应远端。
 - 新增远端时：在 app 的 `vite.config.ts` 加 `federation({ exposes })`，在 `portal/vite.config.ts` 的 `remotes` 与 `portal/src/App.tsx` 里各加一项。
+
+### 路由
+
+- 路由统一用 `react-router` 8 的 data router：路由表集中放在 `apps/*/src/router/routes.tsx`，用 `createBrowserRouter` 声明并导出 `router`；`apps/*/src/App.tsx` 只负责 `RouterProvider` 与错误边界，不写路由细节。页面组件放对应 `packages/{pc,mobile,admin/pc,admin/mobile}/src/containers`。
+- 需要 `useNavigate` 等 hook 的路由包装组件放同目录 `route-elements.tsx`，保证 `routes.tsx` 只导出 `router`，否则会触发 `react/only-export-components` 警告。
+- basename 一律通过 `resolveRouterBase(import.meta.env.BASE_URL, 聚合前缀, window.location.pathname)` 计算，不要直接写死 `import.meta.env.BASE_URL`。
+- 当前每端两个页面：`/`（首页）与 `/settings`（设置）；未命中的路径 `Navigate` 回 `/`。新增页面时在 `containers` 下建目录并补齐 barrel，再在对应端的 `router/routes.tsx` 里注册。
 
 ### GitHub Pages
 

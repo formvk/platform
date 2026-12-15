@@ -13,8 +13,10 @@
     "@platform/components": "workspace:*",
     "@platform/mobile": "workspace:*",
     "@platform/server": "workspace:*",
+    "@platform/shared": "workspace:*",
     "antd-mobile": "catalog:",
     "react": "catalog:",
-    "react-dom": "catalog:"
+    "react-dom": "catalog:",
+    "react-router": "catalog:"
   }
 }

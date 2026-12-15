@@ -6,7 +6,11 @@ import './style.less'
 
 const prefixCls = 'vkm-home'
 
-export function MobileHomePage() {
+export interface MobileHomePageProps {
+  onEnter?: () => void
+}
+
+export function MobileHomePage(props: MobileHomePageProps) {
   const { data, loading, error, reload } = useGreeting()
 
   return (
@@ -31,7 +35,7 @@ export function MobileHomePage() {
           重新请求
         </Button>
 
-        <div className={`${prefixCls}__link`}>
+        <div className={`${prefixCls}__link`} onClick={props.onEnter}>
           下一步
           <IconArrowRight />
         </div>

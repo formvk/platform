@@ -1,10 +1,12 @@
-import { AdminMobileHomePage } from '@platform/admin-mobile'
 import { ErrorBoundary } from '@platform/components'
+import { RouterProvider } from 'react-router'
+
+import { router } from './router/routes'
 
 export function App() {
   return (
     <ErrorBoundary>
-      <AdminMobileHomePage />
+      <RouterProvider router={router} />
     </ErrorBoundary>
   )
 }

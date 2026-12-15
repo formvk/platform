@@ -1,10 +1,12 @@
 import { ErrorBoundary } from '@platform/components'
-import { MobileHomePage } from '@platform/mobile'
+import { RouterProvider } from 'react-router'
+
+import { router } from './router/routes'
 
 export function App() {
   return (
     <ErrorBoundary>
-      <MobileHomePage />
+      <RouterProvider router={router} />
     </ErrorBoundary>
   )
 }

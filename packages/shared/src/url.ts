@@ -26,3 +26,17 @@ export function buildQuery(params: Record<string, QueryValue>): string {
   const query = search.toString()
   return query ? `?${query}` : ''
 }
+
+/**
+ * 计算各端路由的 basename：命中自身 base 时用自身 base，否则退回归属的聚合前缀。
+ * 同一个页面既能直接以 /platform/pc/settings 访问，也能由聚合入口以 /platform/settings 加载。
+ */
+export function resolveRouterBase(appBase: string, aggregateBase: string, pathname: string): string {
+  const base = withTrailingSlash(appBase)
+
+  return withTrailingSlash(pathname).startsWith(base) ? base : withTrailingSlash(aggregateBase)
+}
+
+function withTrailingSlash(path: string): string {
+  return `${path.replace(/\/+$/, '')}/`
+}

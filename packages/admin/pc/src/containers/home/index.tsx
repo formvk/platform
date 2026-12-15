@@ -10,7 +10,11 @@ const prefixCls = 'va-home'
 
 const menuItems = adminNavItems.map(item => ({ key: item.key, label: item.title }))
 
-export function AdminHomePage() {
+export interface AdminHomePageProps {
+  onEnter?: () => void
+}
+
+export function AdminHomePage(props: AdminHomePageProps) {
   const { data, loading, error, reload } = useAdminSummary()
 
   const stats = [
@@ -43,9 +47,12 @@ export function AdminHomePage() {
         </Space>
 
         <div className={`${prefixCls}__actions`}>
-          <Button type="primary" loading={loading} onClick={reload}>
-            刷新数据
-          </Button>
+          <Space>
+            <Button type="primary" loading={loading} onClick={reload}>
+              刷新数据
+            </Button>
+            <Button onClick={props.onEnter}>系统设置</Button>
+          </Space>
         </div>
       </Content>
     </Layout>

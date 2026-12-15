@@ -1,12 +1,16 @@
 import { adminNavItems, useAdminSummary } from '@platform/admin-core'
 import { IconArrowRight } from '@platform/components'
-import { Button, List, NavBar } from 'antd-mobile'
+import { Button, List, NavBar, Space } from 'antd-mobile'
 
 import './style.less'
 
 const prefixCls = 'vam-home'
 
-export function AdminMobileHomePage() {
+export interface AdminMobileHomePageProps {
+  onEnter?: () => void
+}
+
+export function AdminMobileHomePage(props: AdminMobileHomePageProps) {
   const { data, loading, error, reload } = useAdminSummary()
 
   return (
@@ -24,9 +28,14 @@ export function AdminMobileHomePage() {
       ) : null}
 
       <div className={`${prefixCls}__actions`}>
-        <Button block color="primary" loading={loading} onClick={reload}>
-          刷新数据
-        </Button>
+        <Space direction="vertical" block>
+          <Button block color="primary" loading={loading} onClick={reload}>
+            刷新数据
+          </Button>
+          <Button block onClick={props.onEnter}>
+            系统设置
+          </Button>
+        </Space>
       </div>
 
       <List header="功能">
