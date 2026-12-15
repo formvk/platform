@@ -16,11 +16,11 @@ packages/
   hooks/          所有端公用的 React hooks
   components/     所有端公用的组件与 icons
   core/           应用模型与 hooks
-  pc/             应用 PC 页面
-  mobile/         应用移动端页面
+  pc/             PC 端容器、组件与表单/图表实现
+  mobile/         移动端容器、组件与表单/图表实现
   admin/core/     配置后台模型与 hooks
-  admin/pc/       配置后台 PC 页面
-  admin/mobile/   配置后台移动端页面
+  admin/pc/       配置后台 PC 端容器、组件与表单/图表实现
+  admin/mobile/   配置后台移动端容器、组件与表单/图表实现
   server/         服务端核心逻辑（usecases、ports、db 迁移与仓储、Node 驱动、浏览器内运行时）
 ```
 
@@ -34,6 +34,31 @@ apps/pc|mobile|admin → @platform/server/browser（浏览器内本地服务：S
 
 - 业务用例（usecases）与端口（ports）统一放 `packages/server`，不得依赖 Nest 或 Node API；Nest 模块、控制器等运行时装配保留在 `apps/server`；服务端可依赖 `@platform/types`，前后端包之间不得互相引用。
 - 页面与 UI 放 `packages/{pc,mobile,admin/pc,admin/mobile}`，数据与 hooks 放 `core` / `admin/core`，跨端通用能力下沉到 `shared` / `hooks` / `components`，跨端类型放 `types`。
+
+## 前端包目录结构
+
+`packages/{pc,mobile}` 与 `packages/admin/{pc,mobile}` 统一按以下结构组织，页面级组件放 `containers`，不再单独建 `pages` 目录：
+
+```
+src/
+  components/   基础公共组件，仅依赖本包的 shared 与 hocs 目录
+  containers/   业务容器组件，当前包内最大粒度的组合组件（页面级）
+  shared/       当前端的公共方法；四端通用放 packages/shared，双端通用放对应 core/src/shared
+  hocs/         当前端高阶组件
+  hooks/        当前端公用 hooks
+  types/        当前端公用类型
+  forms/        当前端表单相关实现
+    hooks/        表单相关 hook
+    components/   表单相关组件
+    shared/       表单字段相关公共方法
+  charts/       当前端图表相关实现
+    hooks/        图表相关 hook
+    components/   图表相关组件
+    shared/       图表相关公共方法
+```
+
+- 依赖方向固定为 `containers → forms / charts / components`，`components` 不得反向依赖 `containers`、`forms`、`charts`。
+- 每个目录的 `index.ts` 既是占位（无内容时写 `export {}`）也是 barrel：`forms/index.ts` 导出 `components` / `hooks` / `shared`，包根 `src/index.ts` 导出 `charts` / `components` / `containers` / `forms` / `hocs` / `hooks` / `shared` / `types`，不使用 `.gitkeep` 之类的占位文件。
 
 ## 技术栈与工具链
 

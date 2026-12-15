@@ -1,1 +1,2 @@
-export * from './hooks/use-greeting'
+export * from './hooks'
+export * from './shared'
