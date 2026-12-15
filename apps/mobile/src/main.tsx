@@ -2,7 +2,7 @@ import { registerLocalServer } from '@platform/server/browser/register'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 
-import { App } from './App'
+import App from './App'
 
 import './style.less'
 

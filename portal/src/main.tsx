@@ -2,7 +2,7 @@ import { registerLocalServer } from '@platform/server/browser/register'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 
-import { App } from './App'
+import App from './App'
 
 async function bootstrap() {
   // 只有显式开启时才把 /platform/api 交给浏览器内的本地数据库

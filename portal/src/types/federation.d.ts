@@ -1,15 +1,19 @@
 declare module 'pc/App' {
-  export const App: import('react').ComponentType
+  const App: import('react').ComponentType
+  export default App
 }
 
 declare module 'm/App' {
-  export const App: import('react').ComponentType
+  const App: import('react').ComponentType
+  export default App
 }
 
 declare module 'admin/App' {
-  export const App: import('react').ComponentType
+  const App: import('react').ComponentType
+  export default App
 }
 
 declare module 'adminM/App' {
-  export const App: import('react').ComponentType
+  const App: import('react').ComponentType
+  export default App
 }

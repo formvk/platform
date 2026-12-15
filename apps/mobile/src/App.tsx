@@ -3,7 +3,7 @@ import { RouterProvider } from 'react-router'
 
 import { router } from './router/routes'
 
-export function App() {
+export default function App() {
   return (
     <ErrorBoundary>
       <RouterProvider router={router} />

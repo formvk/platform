@@ -113,6 +113,7 @@ pnpm build           # 递归构建入口、四个前端与 server（pnpm 按依
 | `/platform/admin/m`  | adminM | 5230                        |
 
 - 每个 app 都会输出可直接部署的 `index.html`，同时暴露 `./App` 与 `remoteEntry.js` 供入口加载；`react` / `react-dom` 作为 shared 单例。
+- 各 app 的 `src/App.tsx` 默认导出组件，portal 直接 `lazy(() => import('pc/App'))` 懒加载，不需要再解构具名导出。
 - 接口统一为 `/platform/api/*`：`portal` 与各 remote 的 dev/preview 都配置了到 `localhost:3000` 的代理（重写去掉 `/platform`）。
 - 各 app 的 `base` 必须与上表一致（如 `/platform/pc/`、`/platform/admin/pc/`），路径变化时同步修改 `portal/vite.config.ts` 与对应 app 的 `base`。
 - 入口路径按段边界匹配：`/platform/pc` 或以 `/platform/pc/` 开头才算命中，`/platform/pc-other` 不算。
