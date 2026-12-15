@@ -8,3 +8,6 @@ coverage
 .idea
 *.local
 apps/server/data
+
+# Module Federation 生成的类型
+**/@mf-types

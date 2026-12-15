@@ -20,7 +20,7 @@ export default defineConfig({
       browser: true,
       node: true,
     },
-    ignorePatterns: ['**/dist/**'],
+    ignorePatterns: ['**/dist/**', '**/@mf-types/**'],
     rules: {
       'react/rules-of-hooks': 'error',
       'react/only-export-components': ['warn', { allowConstantExport: true }],
@@ -33,6 +33,13 @@ export default defineConfig({
     jsPlugins: [{ name: 'vite-plus', specifier: 'vite-plus/oxlint-plugin' }],
     options: { typeAware: true, typeCheck: true },
     overrides: [
+      {
+        // 环境声明里的 import() 类型无法用顶层 import type 代替
+        files: ['**/*.d.ts'],
+        rules: {
+          'typescript/consistent-type-imports': 'off',
+        },
+      },
       {
         // Nest 的构造函数注入依赖 design:paramtypes 元数据，被注入的类必须保留值导入
         files: ['apps/server/**'],

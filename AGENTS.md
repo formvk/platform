@@ -5,10 +5,12 @@
 ## 仓库结构
 
 ```
+portal/    四端统一入口（模块联邦 host，只做路由与远端加载，无业务代码）
 apps/
-  pc/        PC 端运行时壳（入口、全局样式）
-  mobile/    移动端运行时壳
-  admin/     配置后台 PC 运行时壳
+  pc/        PC 端运行时壳（模块联邦 remote，base /platform/pc/）
+  mobile/    移动端运行时壳（模块联邦 remote，base /platform/m/）
+  admin/     配置后台 PC 运行时壳（模块联邦 remote，base /platform/admin/）
+  admin-mobile/ 配置后台移动端运行时壳（模块联邦 remote，base /platform/admin/m/）
   server/    NestJS 运行时壳（NodeAdapter、模块、控制器，端口 3000）
 packages/
   shared/         所有端公用的工具方法，无框架依赖
@@ -29,7 +31,8 @@ packages/
 ```
 apps/server → packages/server → packages/types
 apps/* → packages/{pc,mobile} / packages/admin/{pc,mobile} → core / admin-core → hooks / components / shared / types
-apps/pc|mobile|admin → @platform/server/browser（浏览器内本地服务：Service Worker、Worker、注册器与 Vite 插件）
+apps/* → @platform/server/browser（浏览器内本地服务：Service Worker、Worker、注册器与 Vite 插件）
+portal → 运行时通过模块联邦加载 apps/* 暴露的 ./App（无编译期依赖）
 ```
 
 - 业务用例（usecases）与端口（ports）统一放 `packages/server`，不得依赖 Nest 或 Node API；Nest 模块、控制器等运行时装配保留在 `apps/server`；服务端可依赖 `@platform/types`，前后端包之间不得互相引用。
@@ -73,27 +76,49 @@ React 19、antd 6（PC 与配置后台）、antd-mobile 5（移动端）、NestJ
 
 ```bash
 pnpm install
+pnpm dev             # 入口 + 四端 dev（5 个进程），统一入口 http://localhost:5100/platform/
+pnpm preview         # 先构建再以 preview 模式启动入口与四端
+pnpm dev:portal      # 只启动入口，http://localhost:5100/platform/
 pnpm dev:server      # NestJS，http://localhost:3000（先构建 packages/server，再并行 watch）
-pnpm dev:pc          # http://localhost:5200
-pnpm dev:mobile      # http://localhost:5210
-pnpm dev:admin       # http://localhost:5220
+pnpm dev:pc          # http://localhost:5200/platform/pc/
+pnpm dev:mobile      # http://localhost:5210/platform/m/
+pnpm dev:admin       # http://localhost:5220/platform/admin/
+pnpm dev:admin-mobile # http://localhost:5230/platform/admin/m/
 pnpm check           # 格式化 + Lint + 类型检查 + 样式检查
 pnpm lint:css        # stylelint 校验 Less 类名前缀
 pnpm test            # vp test run
 pnpm typecheck       # 递归执行各包 tsc --noEmit
-pnpm build           # 递归构建三个前端与 server（pnpm 按依赖顺序先构建 packages/server）
+pnpm build           # 递归构建入口、四个前端与 server（pnpm 按依赖顺序先构建 packages/server）
 ```
 
 修改 `packages/server` 后需重启 `apps/server` 进程（Nest watch 不监听依赖包）；浏览器侧源码由 Vite 直接消费会热更新，改动 Vite 插件或依赖清单时才需重启前端 dev server。
 
-三个前端 dev server 均已把 `/api` 代理到 `http://localhost:3000`。
+五个前端 dev/preview server 均把 `/platform/api` 转发到 `http://localhost:3000`（转发时去掉 `/platform` 前缀）。
+
+### 四端统一入口（模块联邦）
+
+`portal/` 是模块联邦 host，按路径动态加载四个 remote，本身不含业务代码：
+
+| 入口路径            | 远端   | 端口（dev 与 preview 相同） |
+| ------------------- | ------ | --------------------------- |
+| `/platform/pc`      | pc     | 5200                        |
+| `/platform/m`       | m      | 5210                        |
+| `/platform/admin`   | admin  | 5220                        |
+| `/platform/admin/m` | adminM | 5230                        |
+
+- 每个 app 暴露 `./App`，输出 `remoteEntry.js`；`portal` 通过 `remotes` 配置加载，`react` / `react-dom` 作为 shared 单例。
+- 入口按**前缀匹配**：`/platform/admin/m` → adminM，`/platform/admin` → admin，`/platform/pc` → pc，`/platform/m` → m（长前缀优先，`/platform/pc/xxx` 同样命中 PC）；只带 `/platform` 前缀且未命中具体应用时按 UA 自动选择 PC 或移动端。
+- 接口统一为 `/platform/api/*`：`portal` 与各 remote 的 dev/preview 都配置了到 `localhost:3000` 的代理（重写去掉 `/platform`）。
+- 各 remote 的 `base` 必须与上表路径一致（如 `/platform/pc/`），入口路径变化时同步修改 `portal/vite.config.ts` 与对应 app 的 `base`。
+- 访问 `/platform/` 且未命中远端时，入口显示「未找到应用」。
+- 新增远端时：在 app 的 `vite.config.ts` 加 `federation({ exposes })`，在 `portal/vite.config.ts` 的 `remotes` 与 `portal/src/App.tsx` 的 `remoteApps` 里各加一项。
 
 ## 浏览器内本地服务
 
-设置 `VITE_LOCAL_SERVER=1` 后，同源 `/api` 请求改由浏览器内的 SQLite（OPFS）处理，无需启动 `apps/server`：
+设置 `VITE_LOCAL_SERVER=1` 后，同源 `/platform/api` 请求改由浏览器内的 SQLite（OPFS）处理，无需启动 `apps/server`：
 
 ```bash
-VITE_LOCAL_SERVER=1 pnpm dev:pc      # mobile / admin 同理
+VITE_LOCAL_SERVER=1 pnpm dev         # 入口与远端一起启动，由入口注册 Service Worker
 VITE_LOCAL_SERVER=1 pnpm build       # 未开启时本地服务代码会被 tree-shake 掉
 ```
 
@@ -101,7 +126,7 @@ VITE_LOCAL_SERVER=1 pnpm build       # 未开启时本地服务代码会被 tree
 - 数据库访问统一走 `SqlDatabase` 端口：两端都是 SQLite（Node 侧 `node:sqlite`，浏览器侧 sqlite-wasm），查询层用 Drizzle（`sqlite-proxy` 适配该端口，schema/迁移在 `db/sqlite`）；迁移由 `runMigrations` 用 `schema_migrations` 表记录版本，SQLite DDL 保持幂等。
 - `apps/server` 的数据库文件位于 `apps/server/data/platform.sqlite`（已 gitignore），首次启动自动迁移；`packages/server` 的浏览器代码不得引入 Node API，Node 专用代码只放 `src/node`。
 - 每个页面加载时注册 `sw.js` 并启动一个专属 worker。worker 用 Web Locks（`platform-local-db-lock`）选主，leader 独占 OPFS 数据库（SAH Pool VFS）；其他标签页的 worker 通过 BroadcastChannel 把请求转发给 leader。leader 标签页关闭后锁释放，排队的 worker 自动接管并重新打开数据库。
-- `sw.js` 构建时由 `localServerPlugin()` 额外输出，dev 时由中间件实时转换 TS。找不到发起请求的页面、页面或 worker 超时时返回 `503`（`本地服务需要页面处于打开状态` / `本地服务未响应`）。
+- `sw.js` 构建时由 `localServerPlugin()` 额外输出，dev 时由中间件实时转换 TS；入口 `portal` 负责注册，拦截 `/platform/api/*`，找不到发起请求的页面、页面或 worker 超时时返回 `503`（`本地服务需要页面处于打开状态` / `本地服务未响应`）。
 - 无痕模式等 OPFS 不可用场景会退回内存数据库，此时数据不跨刷新保留。
 
 ## 编码约定

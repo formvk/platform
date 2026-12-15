@@ -6,7 +6,7 @@ import { createGetGreeting } from '../usecases/get-greeting'
 
 export interface LocalApiRequest {
   method: string
-  /** 含查询串的路径，如 /api/admin/stats?scope=all */
+  /** 含查询串的路径，如 /platform/api/admin/stats?scope=all */
   path: string
   body?: string
 }
@@ -30,8 +30,8 @@ export function createLocalApi(database: SqlDatabase): LocalApiHandler {
   const getAdminSummary = createGetAdminSummary(createSqliteStatsRepository(database))
 
   const routes: readonly Route[] = [
-    { method: 'GET', path: '/api/hello', handle: () => getGreeting() },
-    { method: 'GET', path: '/api/admin/stats', handle: () => getAdminSummary() },
+    { method: 'GET', path: '/platform/api/hello', handle: () => getGreeting() },
+    { method: 'GET', path: '/platform/api/admin/stats', handle: () => getAdminSummary() },
   ]
 
   return async request => {

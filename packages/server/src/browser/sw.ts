@@ -14,14 +14,14 @@ scope.addEventListener('activate', event => {
 scope.addEventListener('fetch', event => {
   const url = new URL(event.request.url)
 
-  if (url.origin !== scope.location.origin || !url.pathname.startsWith('/api/')) {
+  if (url.origin !== scope.location.origin || !url.pathname.startsWith('/platform/api/')) {
     return
   }
 
   event.respondWith(handleRequest(event, `${url.pathname}${url.search}`))
 })
 
-/** 把 /api 请求转交给发起请求的页面，再由页面转发给持有数据库的 worker。 */
+/** 把 /platform/api 请求转交给发起请求的页面，再由页面转发给持有数据库的 worker。 */
 async function handleRequest(event: FetchEvent, path: string): Promise<Response> {
   const clientId = event.clientId || event.resultingClientId
   const client = clientId ? await scope.clients.get(clientId) : undefined
