@@ -118,6 +118,7 @@ pnpm build           # 递归构建入口、四个前端与 server（pnpm 按依
 - 入口路径按段边界匹配：`/platform/pc` 或以 `/platform/pc/` 开头才算命中，`/platform/pc-other` 不算。
 - 命不中具体端的 `/platform` 路径（`/platform`、`/platform/admin` 及其子路径）不改 URL，直接按 UA 加载对应聚合组：pc / m 之间按设备选择，admin / adminM 之间按设备选择。
 - 各端路由的 basename 按「自身 base → 聚合前缀」计算：pathname 命中自身 base（如 `/platform/pc/`）用该 base，否则退回归属的聚合前缀（pc / m 是 `/platform/`，admin / adminM 是 `/platform/admin/`），实现为 `@platform/shared` 的 `resolveRouterBase`。这样同一套路由表在 `/platform/settings` 与 `/platform/pc/settings` 下都能命中，且深链刷新由 GitHub Pages 根 `404.html` 回落入口再加载对应远端。
+- 入口只加载命中的远端：portal 的 `federation` 显式设置 `shareStrategy: 'loaded-first'`。默认策略会在启动时预取全部远端入口（dev 里 `import()` 四个 remoteEntry，构建产物在 `index.html` 注入 4 个 modulepreload），改后只按需加载当前端的入口，共享依赖仍由 host 先加载。
 - 新增远端时：在 app 的 `vite.config.ts` 加 `federation({ exposes })`，在 `portal/vite.config.ts` 的 `remotes` 与 `portal/src/App.tsx` 里各加一项。
 
 ### 路由

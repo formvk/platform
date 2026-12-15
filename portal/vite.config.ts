@@ -57,6 +57,8 @@ export default defineConfig({
       name: 'portal',
       dts: false,
       remotes,
+      // 默认策略会把四个远端入口全部预取；改为按需加载，只加载命中的那个远端
+      shareStrategy: 'loaded-first',
       shared: ['react', 'react-dom', 'react/jsx-runtime', 'react/jsx-dev-runtime'],
     }),
   ],
