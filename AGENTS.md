@@ -5,11 +5,11 @@
 ## 仓库结构
 
 ```
-portal/    四端统一入口（模块联邦 host，只做路由与远端加载，无业务代码）
+portal/    四端统一入口（模块联邦 host，只处理 /platform 与 /platform/admin，无业务代码）
 apps/
   pc/        PC 端运行时壳（模块联邦 remote，base /platform/pc/）
   mobile/    移动端运行时壳（模块联邦 remote，base /platform/m/）
-  admin/     配置后台 PC 运行时壳（模块联邦 remote，base /platform/admin/）
+  admin/     配置后台 PC 运行时壳（模块联邦 remote，base /platform/admin/pc/）
   admin-mobile/ 配置后台移动端运行时壳（模块联邦 remote，base /platform/admin/m/）
   server/    NestJS 运行时壳（NodeAdapter、模块、控制器，端口 3000）
 packages/
@@ -82,7 +82,7 @@ pnpm dev:portal      # 只启动入口，http://localhost:5100/platform/
 pnpm dev:server      # NestJS，http://localhost:3000（先构建 packages/server，再并行 watch）
 pnpm dev:pc          # http://localhost:5200/platform/pc/
 pnpm dev:mobile      # http://localhost:5210/platform/m/
-pnpm dev:admin       # http://localhost:5220/platform/admin/
+pnpm dev:admin       # http://localhost:5220/platform/admin/pc/
 pnpm dev:admin-mobile # http://localhost:5230/platform/admin/m/
 pnpm check           # 格式化 + Lint + 类型检查 + 样式检查
 pnpm lint:css        # stylelint 校验 Less 类名前缀
@@ -95,23 +95,49 @@ pnpm build           # 递归构建入口、四个前端与 server（pnpm 按依
 
 五个前端 dev/preview server 均把 `/platform/api` 转发到 `http://localhost:3000`（转发时去掉 `/platform` 前缀）。
 
-### 四端统一入口（模块联邦）
+### 四端统一入口（模块联邦 + MPA）
 
-`portal/` 是模块联邦 host，按路径动态加载四个 remote，本身不含业务代码：
+`portal/` 是模块联邦 host，只处理聚合入口，本身不含业务代码：
 
-| 入口路径            | 远端   | 端口（dev 与 preview 相同） |
-| ------------------- | ------ | --------------------------- |
-| `/platform/pc`      | pc     | 5200                        |
-| `/platform/m`       | m      | 5210                        |
-| `/platform/admin`   | admin  | 5220                        |
-| `/platform/admin/m` | adminM | 5230                        |
+- `/platform`：按 UA 自动加载 pc 或 m 的远端
+- `/platform/admin`：按 UA 自动加载 admin 或 adminM 的远端
+- 聚合入口不做重定向，URL 保持在 `/platform` / `/platform/admin`
 
-- 每个 app 暴露 `./App`，输出 `remoteEntry.js`；`portal` 通过 `remotes` 配置加载，`react` / `react-dom` 作为 shared 单例。
-- 入口按**前缀匹配**：`/platform/admin/m` → adminM，`/platform/admin` → admin，`/platform/pc` → pc，`/platform/m` → m（长前缀优先，`/platform/pc/xxx` 同样命中 PC）；只带 `/platform` 前缀且未命中具体应用时按 UA 自动选择 PC 或移动端。
+具体应用路径是各自的独立静态页（MPA），直接访问不经过入口，也不依赖模块联邦：
+
+| 路径                 | 应用   | 端口（dev 与 preview 相同） |
+| -------------------- | ------ | --------------------------- |
+| `/platform/pc`       | pc     | 5200                        |
+| `/platform/m`        | m      | 5210                        |
+| `/platform/admin/pc` | admin  | 5220                        |
+| `/platform/admin/m`  | adminM | 5230                        |
+
+- 每个 app 都会输出可直接部署的 `index.html`，同时暴露 `./App` 与 `remoteEntry.js` 供入口加载；`react` / `react-dom` 作为 shared 单例。
 - 接口统一为 `/platform/api/*`：`portal` 与各 remote 的 dev/preview 都配置了到 `localhost:3000` 的代理（重写去掉 `/platform`）。
-- 各 remote 的 `base` 必须与上表路径一致（如 `/platform/pc/`），入口路径变化时同步修改 `portal/vite.config.ts` 与对应 app 的 `base`。
-- 访问 `/platform/` 且未命中远端时，入口显示「未找到应用」。
-- 新增远端时：在 app 的 `vite.config.ts` 加 `federation({ exposes })`，在 `portal/vite.config.ts` 的 `remotes` 与 `portal/src/App.tsx` 的 `remoteApps` 里各加一项。
+- 各 app 的 `base` 必须与上表一致（如 `/platform/pc/`、`/platform/admin/pc/`），路径变化时同步修改 `portal/vite.config.ts` 与对应 app 的 `base`。
+- 在入口内命中的路径规则：`/platform/admin/*` 归 admin 组（`/m` → adminM、`/pc` → admin，其余按 UA），其余路径按 UA 在 pc / m 之间选择。
+- 新增远端时：在 app 的 `vite.config.ts` 加 `federation({ exposes })`，在 `portal/vite.config.ts` 的 `remotes` 与 `portal/src/App.tsx` 里各加一项。
+
+### GitHub Pages
+
+- 静态托管没有服务端重写：聚合入口 `/platform`、`/platform/admin` 依赖前端 UA 判断，具体路径靠目录下的 `index.html`（MPA）。
+- 构建时设置 `PAGES=1`（CI 已配置），入口的 remoteEntry 改为同源绝对路径（`/platform/pc/remoteEntry.js` 等）。
+- CI 同时设置 `VITE_LOCAL_SERVER=1`：Pages 没有后端，`/platform/api/*` 由浏览器内 SQLite（OPFS）接管；Service Worker 注册在 `/platform/sw.js`、作用域为 `/platform/`，因此聚合入口与各独立页都能生效。
+- 部署产物布局（仓库名为 `platform` 时站点根即 `/platform/`）：
+
+```
+site/                 # → /platform/
+  index.html          # 聚合入口
+  assets/ sw.js
+  admin/index.html    # /platform/admin 聚合入口（同一份 host 页面）
+  pc/index.html       # 独立 PC 端
+  m/index.html        # 独立移动端
+  admin/pc/index.html # 独立配置后台 PC
+  admin/m/index.html  # 独立配置后台移动端
+  404.html            # 未知路径回落到入口
+```
+
+- 工作流见 `.github/workflows/pages.yml`，push 到 `main` 或手动触发即可发布。
 
 ## 浏览器内本地服务
 

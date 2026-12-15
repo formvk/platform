@@ -3,11 +3,9 @@ import { join } from 'node:path'
 
 import type { Plugin } from 'vite'
 
-const SW_PATH = '/sw.js'
-
 /**
  * 为应用接入浏览器内本地服务：
- * - dev 下以 /sw.js 提供 Service Worker 入口（固定根路径才能拿到根作用域）
+ * - dev 下以 sw.js 结尾的路径提供 Service Worker 入口（兼容 /platform/ 等 base 前缀）
  * - build 下额外输出 sw.js，并让 worker 以 ES module 打包（sqlite-wasm 依赖 import.meta）
  */
 export function localServerPlugin(): Plugin {
@@ -44,7 +42,10 @@ export function localServerPlugin(): Plugin {
       const swUrl = `/@fs/${resolveSwEntry(server.config.root)}`
 
       server.middlewares.use((request, response, next) => {
-        if (request.url?.split('?')[0] !== SW_PATH) {
+        // 兼容带 base 的路径（如 /platform/sw.js、/platform/pc/sw.js）
+        const pathname = request.url?.split('?')[0] ?? ''
+
+        if (!pathname.endsWith('/sw.js')) {
           next()
           return
         }

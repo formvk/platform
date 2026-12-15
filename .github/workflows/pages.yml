@@ -1,0 +1,66 @@
+name: Deploy GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/configure-pages@v5
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # PAGES=1 让入口用同源 remoteEntry 路径（/platform/pc/remoteEntry.js 等）
+      # VITE_LOCAL_SERVER=1 让 /platform/api 由浏览器内 SQLite（OPFS）接管，Pages 无后端也能跑
+      - run: PAGES=1 VITE_LOCAL_SERVER=1 pnpm build
+
+      - name: 组装静态站点
+        run: |
+          # 仓库名为 platform 时，Pages 站点根即 /platform/
+          mkdir -p site/admin
+          cp -R portal/dist/. site/
+          mkdir -p site/pc site/m site/admin/pc site/admin/m
+          cp -R apps/pc/dist/. site/pc/
+          cp -R apps/mobile/dist/. site/m/
+          cp -R apps/admin/dist/. site/admin/pc/
+          cp -R apps/admin-mobile/dist/. site/admin/m/
+          # /platform/admin 是聚合入口，复用同一份 host 页面
+          cp site/index.html site/admin/index.html
+          # GitHub Pages 无 SPA 回退，未知路径落到入口
+          cp site/index.html site/404.html
+          touch site/.nojekyll
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -45,7 +45,11 @@ export async function registerLocalServer(): Promise<void> {
       })
     })
 
-    await navigator.serviceWorker.register('/sw.js', { type: 'module', scope: '/' })
+    // dev 下 Service Worker 由 Vite 现场转换，固定用根路径与根作用域；
+    // 构建产物挂在 /platform/ 下，用 /platform/sw.js + /platform/ 作用域，独立页也能拦截 /platform/api
+    const base = import.meta.env.DEV ? '/' : location.pathname.startsWith('/platform/') ? '/platform/' : '/'
+
+    await navigator.serviceWorker.register(`${base}sw.js`, { type: 'module', scope: base })
     await navigator.serviceWorker.ready
 
     // 首次注册时页面要等 clients.claim() 后才受控，否则首个 /api 请求会漏到网络

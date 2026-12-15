@@ -12,8 +12,8 @@ const apiProxy = {
 }
 
 export default defineConfig({
-  // 由入口项目按 /platform/admin 动态加载
-  base: '/platform/admin/',
+  // 由入口项目按 /platform/admin/pc 动态加载，同时也是独立静态页的 base
+  base: '/platform/admin/pc/',
   plugins: lazyPlugins(() => [
     react(),
     localServerPlugin(),

@@ -4,15 +4,22 @@ import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite-plus'
 
 // 远端固定使用 dev 端口：preview 与 dev 不复用同一时间，方便本地联调
-const remotes = {
-  pc: { type: 'module' as const, name: 'pc', entry: 'http://localhost:5200/platform/pc/remoteEntry.js' },
-  m: { type: 'module' as const, name: 'm', entry: 'http://localhost:5210/platform/m/remoteEntry.js' },
-  admin: { type: 'module' as const, name: 'admin', entry: 'http://localhost:5220/platform/admin/remoteEntry.js' },
-  adminM: {
+// PAGES=1 时（GitHub Pages 构建）所有产物同源部署，remoteEntry 用相对本站的绝对路径
+const pages = process.env.PAGES === '1'
+
+function remote(name: string, path: string, port: number) {
+  return {
     type: 'module' as const,
-    name: 'adminM',
-    entry: 'http://localhost:5230/platform/admin/m/remoteEntry.js',
-  },
+    name,
+    entry: pages ? `${path}remoteEntry.js` : `http://localhost:${port}${path}remoteEntry.js`,
+  }
+}
+
+const remotes = {
+  pc: remote('pc', '/platform/pc/', 5200),
+  m: remote('m', '/platform/m/', 5210),
+  admin: remote('admin', '/platform/admin/pc/', 5220),
+  adminM: remote('adminM', '/platform/admin/m/', 5230),
 }
 
 export default defineConfig({
