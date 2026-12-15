@@ -1,4 +1,4 @@
-import { registerLocalServer } from '@platform/server/browser/register'
+import { startLocalServer } from '@platform/server/browser/start-local-server'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 
@@ -7,9 +7,9 @@ import App from './App'
 import './style.less'
 
 async function bootstrap() {
-  // 只有显式开启时才把 /api 交给浏览器内的本地数据库
+  // 只有显式开启时才在浏览器里用 WebContainer 启动 Nest
   if (import.meta.env.VITE_LOCAL_SERVER === '1') {
-    await registerLocalServer()
+    await startLocalServer()
   }
 
   const container = document.getElementById('root')

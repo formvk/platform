@@ -10,8 +10,12 @@
       "require": "./dist/index.js",
       "import": "./dist/index.js"
     },
-    "./browser/register": "./src/browser/register.ts",
-    "./browser/sw": "./src/browser/sw.ts",
+    "./node": {
+      "types": "./dist/node/sqlite-database.d.ts",
+      "require": "./dist/node/sqlite-database.js",
+      "import": "./dist/node/sqlite-database.js"
+    },
+    "./browser/start-local-server": "./src/browser/start-local-server.ts",
     "./browser/vite": "./src/browser/vite.mts"
   },
   "scripts": {
@@ -22,6 +26,7 @@
   "dependencies": {
     "@platform/types": "workspace:*",
     "@sqlite.org/sqlite-wasm": "catalog:",
+    "@webcontainer/api": "catalog:",
     "drizzle-orm": "catalog:"
   }
 }

@@ -1,7 +1,4 @@
-import type { LocalApiRequest, LocalApiResponse } from './local-api'
-
-/** Service Worker 转发给页面的消息类型 */
-export const LOCAL_API_REQUEST = 'platform-local-api-request'
+import type { SqlParameter } from '../ports/sql-database'
 
 /** 同一浏览器下各标签页 worker 之间选主与转发的通道 */
 export const LOCAL_DB_CHANNEL = 'platform-local-db'
@@ -18,28 +15,31 @@ export const RPC_MAX_ATTEMPTS = 5
 /** 页面等待 worker 应答的时长（毫秒），需大于 follower 的转发总时长 */
 export const PAGE_REQUEST_TIMEOUT = 12000
 
-/** Service Worker 等待页面应答的时长（毫秒），需大于页面侧超时 */
-export const SW_REQUEST_TIMEOUT = 16000
+export type SqlMethod = 'all' | 'get' | 'run' | 'exec'
+
+/** 容器里的 Nest 需要执行的一条 SQL，id 由容器分配，用于回填结果 */
+export interface SqlRequest {
+  id: string
+  method: SqlMethod
+  sql: string
+  params?: SqlParameter[]
+}
+
+export type SqlResult = { id: string; ok: true; rows?: unknown } | { id: string; ok: false; error: string }
 
 export interface PageRequestMessage {
   type: 'request'
-  id: string
-  request: LocalApiRequest
+  request: SqlRequest
 }
 
-export type PageResponseMessage =
-  | { type: 'response'; id: string; ok: true; response: LocalApiResponse }
-  | { type: 'response'; id: string; ok: false; error: string }
+export type PageResponseMessage = { type: 'response' } & SqlResult
 
 export interface RpcRequestMessage {
   type: 'rpc-request'
-  id: string
   from: string
-  request: LocalApiRequest
+  request: SqlRequest
 }
 
-export type RpcResponseMessage =
-  | { type: 'rpc-response'; id: string; to: string; ok: true; response: LocalApiResponse }
-  | { type: 'rpc-response'; id: string; to: string; ok: false; error: string }
+export type RpcResponseMessage = { type: 'rpc-response'; to: string } & SqlResult
 
 export type RpcMessage = RpcRequestMessage | RpcResponseMessage

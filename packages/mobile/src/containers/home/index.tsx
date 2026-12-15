@@ -1,6 +1,7 @@
 import { IconArrowRight } from '@platform/components'
-import { useGreeting } from '@platform/core'
+import { useAuth, useGreeting } from '@platform/core'
 import { Button, Card, NavBar } from 'antd-mobile'
+import { useState } from 'react'
 
 import './style.less'
 
@@ -8,10 +9,24 @@ const prefixCls = 'vkm-home'
 
 export interface MobileHomePageProps {
   onEnter?: () => void
+  onLogin?: () => void
+  onRegister?: () => void
 }
 
 export function MobileHomePage(props: MobileHomePageProps) {
   const { data, loading, error, reload } = useGreeting()
+  const { user, loading: authLoading, logout } = useAuth()
+  const [loggingOut, setLoggingOut] = useState(false)
+
+  const handleLogout = async () => {
+    setLoggingOut(true)
+
+    try {
+      await logout()
+    } finally {
+      setLoggingOut(false)
+    }
+  }
 
   return (
     <div className={prefixCls}>
@@ -34,6 +49,36 @@ export function MobileHomePage(props: MobileHomePageProps) {
         <Button className={`${prefixCls}__action`} block color="primary" loading={loading} onClick={reload}>
           重新请求
         </Button>
+
+        <Card title="账号">
+          {authLoading ? <div className={`${prefixCls}__tip`}>正在读取登录状态…</div> : null}
+          {!authLoading && user ? (
+            <>
+              <div className={`${prefixCls}__message`}>{user.email}</div>
+              <div className={`${prefixCls}__tip`}>已登录</div>
+            </>
+          ) : null}
+          {!authLoading && !user ? (
+            <div className={`${prefixCls}__tip`}>未登录，注册或登录后可保存表单数据。</div>
+          ) : null}
+        </Card>
+
+        {!authLoading && user ? (
+          <Button className={`${prefixCls}__action`} block loading={loggingOut} onClick={handleLogout}>
+            退出登录
+          </Button>
+        ) : null}
+
+        {!authLoading && !user ? (
+          <>
+            <Button className={`${prefixCls}__action`} block color="primary" onClick={props.onLogin}>
+              登录
+            </Button>
+            <Button className={`${prefixCls}__action`} block onClick={props.onRegister}>
+              注册
+            </Button>
+          </>
+        ) : null}
 
         <div className={`${prefixCls}__link`} onClick={props.onEnter}>
           下一步

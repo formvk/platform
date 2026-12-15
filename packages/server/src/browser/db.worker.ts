@@ -1,6 +1,6 @@
 import { runMigrations } from '../db/migrations'
 import { sqliteMigrations } from '../db/sqlite/migrations'
-import { createLocalApi, type LocalApiHandler, type LocalApiRequest, type LocalApiResponse } from './local-api'
+import type { SqlDatabase } from '../ports/sql-database'
 import { createOpfsSqlDatabase } from './opfs-database'
 import {
   LOCAL_DB_CHANNEL,
@@ -12,13 +12,15 @@ import {
   type RpcMessage,
   type RpcRequestMessage,
   type RpcResponseMessage,
+  type SqlRequest,
+  type SqlResult,
 } from './rpc'
 
 const workerId = crypto.randomUUID()
 const channel = new BroadcastChannel(LOCAL_DB_CHANNEL)
 
 /** 只有选主成功、持有 OPFS 数据库的 worker 才非空 */
-let handleLocalRequest: LocalApiHandler | null = null
+let database: SqlDatabase | null = null
 
 /** 本 worker 正在接管数据库（首次选主或 leader 关闭后接管） */
 let initializing: Promise<void> | null = null
@@ -47,71 +49,81 @@ async function handlePageRequest(port: MessagePort, message: PageRequestMessage)
     return
   }
 
-  try {
-    const response = await dispatch(message.request)
-    const reply: PageResponseMessage = { type: 'response', id: message.id, ok: true, response }
-    port.postMessage(reply)
-  } catch (error) {
-    const reply: PageResponseMessage = { type: 'response', id: message.id, ok: false, error: toMessage(error) }
-    port.postMessage(reply)
-  }
+  const reply: PageResponseMessage = { type: 'response', ...(await dispatch(message.request)) }
+  port.postMessage(reply)
 }
 
 async function handleRpcRequest(message: RpcMessage): Promise<void> {
-  if (message.type !== 'rpc-request' || !handleLocalRequest) {
+  // 非 leader 不响应，交给持有数据库的 worker 处理
+  if (message.type !== 'rpc-request' || !database) {
     return
   }
 
-  try {
-    const response = await handleLocalRequest(message.request)
-    const reply: RpcResponseMessage = { type: 'rpc-response', id: message.id, to: message.from, ok: true, response }
-    channel.postMessage(reply)
-  } catch (error) {
-    const reply: RpcResponseMessage = {
-      type: 'rpc-response',
-      id: message.id,
-      to: message.from,
-      ok: false,
-      error: toMessage(error),
-    }
-    channel.postMessage(reply)
-  }
+  const reply: RpcResponseMessage = { type: 'rpc-response', to: message.from, ...(await execute(message.request)) }
+  channel.postMessage(reply)
 }
 
-async function dispatch(request: LocalApiRequest): Promise<LocalApiResponse> {
+async function dispatch(request: SqlRequest): Promise<SqlResult> {
   // 本 worker 正在打开数据库时先等它完成，避免首屏请求被误判为无 leader
   if (initializing) {
     await initializing
   }
 
-  if (handleLocalRequest) {
-    return handleLocalRequest(request)
+  if (database) {
+    return execute(request)
   }
 
   return forwardToLeader(request)
 }
 
-/** follower：把请求转发给 leader，并在 leader 切换期间重试。 */
-async function forwardToLeader(request: LocalApiRequest): Promise<LocalApiResponse> {
-  const id = crypto.randomUUID()
+async function execute(request: SqlRequest): Promise<SqlResult> {
+  try {
+    return { id: request.id, ok: true, rows: await runSql(request) }
+  } catch (error) {
+    return { id: request.id, ok: false, error: toMessage(error) }
+  }
+}
 
+async function runSql(request: SqlRequest): Promise<unknown> {
+  const current = database
+
+  if (!current) {
+    throw new Error('本地数据库尚未就绪')
+  }
+
+  switch (request.method) {
+    case 'all':
+      return current.all(request.sql, request.params)
+    case 'get':
+      return current.get(request.sql, request.params)
+    case 'run':
+      await current.run(request.sql, request.params)
+      return undefined
+    case 'exec':
+      await current.exec(request.sql)
+      return undefined
+  }
+}
+
+/** follower：把 SQL 转发给 leader，并在 leader 切换期间重试。 */
+async function forwardToLeader(request: SqlRequest): Promise<SqlResult> {
   for (let attempt = 0; attempt < RPC_MAX_ATTEMPTS; attempt += 1) {
-    const response = await sendToChannel(id, request)
+    const result = await sendToChannel(request)
 
-    if (response) {
-      return response
+    if (result) {
+      return result
     }
   }
 
-  throw new Error('本地数据库暂不可用，请稍后重试')
+  return { id: request.id, ok: false, error: '本地数据库暂不可用，请稍后重试' }
 }
 
-function sendToChannel(id: string, request: LocalApiRequest): Promise<LocalApiResponse | null> {
+function sendToChannel(request: SqlRequest): Promise<SqlResult | null> {
   return new Promise(resolve => {
-    const finish = (response: LocalApiResponse | null) => {
+    const finish = (result: SqlResult | null) => {
       clearTimeout(timer)
       channel.removeEventListener('message', onMessage)
-      resolve(response)
+      resolve(result)
     }
 
     const timer = setTimeout(() => finish(null), RPC_ATTEMPT_TIMEOUT)
@@ -119,24 +131,28 @@ function sendToChannel(id: string, request: LocalApiRequest): Promise<LocalApiRe
     function onMessage(event: MessageEvent) {
       const message = event.data as RpcMessage
 
-      if (message.type !== 'rpc-response' || message.id !== id || message.to !== workerId) {
+      if (message.type !== 'rpc-response' || message.to !== workerId || message.id !== request.id) {
         return
       }
 
-      finish(message.ok ? message.response : { status: 500, body: { message: message.error } })
+      finish(
+        message.ok
+          ? { id: message.id, ok: true, rows: message.rows }
+          : { id: message.id, ok: false, error: message.error }
+      )
     }
 
     channel.addEventListener('message', onMessage)
 
-    const message: RpcRequestMessage = { type: 'rpc-request', id, from: workerId, request }
+    const message: RpcRequestMessage = { type: 'rpc-request', from: workerId, request }
     channel.postMessage(message)
   })
 }
 
 async function becomeLeader(): Promise<void> {
-  const database = await createOpfsSqlDatabase()
-  await runMigrations(database, sqliteMigrations)
-  handleLocalRequest = createLocalApi(database)
+  const opened = await createOpfsSqlDatabase()
+  await runMigrations(opened, sqliteMigrations)
+  database = opened
 }
 
 async function start(): Promise<void> {

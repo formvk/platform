@@ -1,69 +1,88 @@
-import { createRequire } from 'node:module'
-import { join } from 'node:path'
+import { existsSync, readFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 
-import type { Plugin } from 'vite'
+import { loadEnv, type Plugin } from 'vite'
+
+/** 容器产物相对仓库根的位置，由 pnpm build:container 产出 */
+const CONTAINER_BUNDLE = 'apps/server/dist-container/server.cjs'
 
 /**
  * 为应用接入浏览器内本地服务：
- * - dev 下以 sw.js 结尾的路径提供 Service Worker 入口（兼容 /platform/ 等 base 前缀）
- * - build 下额外输出 sw.js，并让 worker 以 ES module 打包（sqlite-wasm 依赖 import.meta）
+ * - dev 下以 local-server.cjs 结尾的路径直接返回容器产物（兼容 /platform/ 等 base 前缀）
+ * - build 下把容器产物一并输出到产物目录，静态部署后仍能取到
+ * - worker 以 ES module 打包，sqlite-wasm 依赖 import.meta
  */
 export function localServerPlugin(): Plugin {
+  let root = process.cwd()
+  let mode = 'production'
+
   return {
     name: 'platform:browser-local-server',
 
-    config(config, env) {
-      const base = {
+    config() {
+      return {
         worker: { format: 'es' as const },
         // sqlite-wasm 自带 wasm 定位逻辑，交给 Vite 按源码处理
         optimizeDeps: { exclude: ['@sqlite.org/sqlite-wasm'] },
       }
+    },
 
-      if (env.command !== 'build') {
-        return base
-      }
-
-      const root = config.root ?? process.cwd()
-
-      return {
-        ...base,
-        build: {
-          rollupOptions: {
-            input: { main: 'index.html', sw: resolveSwEntry(root) },
-            output: {
-              entryFileNames: chunk => (chunk.name === 'sw' ? 'sw.js' : 'assets/[name]-[hash].js'),
-            },
-          },
-        },
-      }
+    configResolved(config) {
+      root = config.root
+      mode = config.mode
     },
 
     configureServer(server) {
-      const swUrl = `/@fs/${resolveSwEntry(server.config.root)}`
-
       server.middlewares.use((request, response, next) => {
-        // 兼容带 base 的路径（如 /platform/sw.js、/platform/pc/sw.js）
         const pathname = request.url?.split('?')[0] ?? ''
 
-        if (!pathname.endsWith('/sw.js')) {
+        if (!pathname.endsWith('/local-server.cjs')) {
           next()
           return
         }
 
-        void server
-          .transformRequest(swUrl)
-          .then(result => {
-            response.setHeader('Content-Type', 'text/javascript')
-            response.setHeader('Service-Worker-Allowed', '/')
-            // 每次请求都带新版本号，保证 dev 下 Service Worker 脚本更新后能重新安装
-            response.end(`// dev ${Date.now()}\n${result?.code ?? ''}`)
-          })
-          .catch(next)
+        const file = resolveContainerBundle(server.config.root)
+
+        if (!existsSync(file)) {
+          response.statusCode = 404
+          response.end('// 未找到容器产物，请先执行 pnpm build:container')
+          return
+        }
+
+        response.setHeader('Content-Type', 'text/javascript')
+        response.end(readFileSync(file))
       })
+    },
+
+    generateBundle() {
+      // 没开启浏览器内本地服务时不必输出容器产物，避免静态站点携带无法运行的 bundle
+      if (loadEnv(mode, root, '').VITE_LOCAL_SERVER !== '1') {
+        return
+      }
+
+      const file = resolveContainerBundle(root)
+
+      if (!existsSync(file)) {
+        this.warn('未找到容器产物，请先执行 pnpm build:container')
+        return
+      }
+
+      this.emitFile({ type: 'asset', fileName: 'local-server.cjs', source: readFileSync(file) })
     },
   }
 }
 
-function resolveSwEntry(root: string): string {
-  return createRequire(join(root, 'package.json')).resolve('@platform/server/browser/sw')
+/** 从应用目录向上找到仓库根（以 pnpm-workspace.yaml 为界） */
+function resolveContainerBundle(root: string): string {
+  let current = resolve(root)
+
+  while (dirname(current) !== current) {
+    if (existsSync(join(current, 'pnpm-workspace.yaml'))) {
+      return join(current, CONTAINER_BUNDLE)
+    }
+
+    current = dirname(current)
+  }
+
+  return join(resolve(root), CONTAINER_BUNDLE)
 }

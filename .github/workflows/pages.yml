@@ -14,13 +14,15 @@ concurrency:
   group: pages
   cancel-in-progress: true
 
+env:
+  # 入口与四端改用同源 remoteEntry 路径（/platform/pc/remoteEntry.js 等），页面可直接部署到 Pages
+  PAGES: '1'
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/configure-pages@v5
 
       - uses: pnpm/action-setup@v4
 
@@ -31,9 +33,9 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # PAGES=1 让入口用同源 remoteEntry 路径（/platform/pc/remoteEntry.js 等）
-      # VITE_LOCAL_SERVER=1 让 /platform/api 由浏览器内 SQLite（OPFS）接管，Pages 无后端也能跑
-      - run: PAGES=1 VITE_LOCAL_SERVER=1 pnpm build
+      # Pages 没有 COOP/COEP 响应头，WebContainer 起不来，因此不设置 VITE_LOCAL_SERVER：
+      # 界面仍可访问，接口需要自建服务端（或本地 pnpm dev 联调）
+      - run: pnpm build
 
       - name: 组装静态站点
         run: |
@@ -47,9 +49,16 @@ jobs:
           cp -R apps/admin-mobile/dist/. site/admin/m/
           # /platform/admin 是聚合入口，复用同一份 host 页面
           cp site/index.html site/admin/index.html
-          # GitHub Pages 无 SPA 回退，未知路径落到入口
+          # GitHub Pages 无 SPA 回退，未知路径落到入口再按 UA 加载远端
           cp site/index.html site/404.html
           touch site/.nojekyll
+
+      - name: 校验产物
+        run: |
+          for file in index.html 404.html .nojekyll pc/index.html m/index.html admin/index.html admin/pc/index.html admin/m/index.html; do
+            test -f "site/$file" || { echo "缺少 site/$file"; exit 1; }
+          done
+          du -sh site
 
       - uses: actions/upload-pages-artifact@v3
         with:

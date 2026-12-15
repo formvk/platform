@@ -31,7 +31,7 @@ packages/
 ```
 apps/server → packages/server → packages/types
 apps/* → packages/{pc,mobile} / packages/admin/{pc,mobile} → core / admin-core → hooks / components / shared / types
-apps/* → @platform/server/browser（浏览器内本地服务：Service Worker、Worker、注册器与 Vite 插件）
+apps/* → @platform/server/browser（浏览器内本地服务：WebContainer 启动器、OPFS worker 与 Vite 插件）
 portal → 运行时通过模块联邦加载 apps/* 暴露的 ./App（无编译期依赖）
 ```
 
@@ -84,11 +84,12 @@ pnpm dev:pc          # http://localhost:5200/platform/pc/
 pnpm dev:mobile      # http://localhost:5210/platform/m/
 pnpm dev:admin       # http://localhost:5220/platform/admin/pc/
 pnpm dev:admin-mobile # http://localhost:5230/platform/admin/m/
+pnpm build:container # 构建浏览器内运行时产物（packages/server + Nest 单文件 bundle）
 pnpm check           # 格式化 + Lint + 类型检查 + 样式检查
 pnpm lint:css        # stylelint 校验 Less 类名前缀
 pnpm test            # vp test run
 pnpm typecheck       # 递归执行各包 tsc --noEmit
-pnpm build           # 递归构建入口、四个前端与 server（pnpm 按依赖顺序先构建 packages/server）
+pnpm build           # 先构建 packages/server 与容器产物，再构建入口与四个前端
 ```
 
 修改 `packages/server` 后需重启 `apps/server` 进程（Nest watch 不监听依赖包）；浏览器侧源码由 Vite 直接消费会热更新，改动 Vite 插件或依赖清单时才需重启前端 dev server。
@@ -127,19 +128,29 @@ pnpm build           # 递归构建入口、四个前端与 server（pnpm 按依
 - 路由统一用 `react-router` 8 的 data router：路由表集中放在 `apps/*/src/router/routes.tsx`，用 `createBrowserRouter` 声明并导出 `router`；`apps/*/src/App.tsx` 只负责 `RouterProvider` 与错误边界，不写路由细节。页面组件放对应 `packages/{pc,mobile,admin/pc,admin/mobile}/src/containers`。
 - 需要 `useNavigate` 等 hook 的路由包装组件放同目录 `route-elements.tsx`，保证 `routes.tsx` 只导出 `router`，否则会触发 `react/only-export-components` 警告。
 - basename 一律通过 `resolveRouterBase(import.meta.env.BASE_URL, 聚合前缀, window.location.pathname)` 计算，不要直接写死 `import.meta.env.BASE_URL`。
-- 当前每端两个页面：`/`（首页）与 `/settings`（设置）；未命中的路径 `Navigate` 回 `/`。新增页面时在 `containers` 下建目录并补齐 barrel，再在对应端的 `router/routes.tsx` 里注册。
+- 当前 PC 与移动端四个页面：`/`（首页）、`/login`（登录）、`/register`（注册）、`/settings`（设置）；配置后台两端仍为 `/` 与 `/settings`。未命中的路径 `Navigate` 回 `/`。新增页面时在 `containers` 下建目录并补齐 barrel，再在对应端的 `router/routes.tsx` 里注册。
+
+### 登录注册
+
+- 只有 PC 与移动端提供登录注册页（`packages/{pc,mobile}/src/containers/{login,register}`），配置后台两端不接入。
+- 接口：`POST /platform/api/auth/register`（201）、`POST /platform/api/auth/login`、`GET /platform/api/auth/me`、`POST /platform/api/auth/logout`；登录态用服务端 session token，前端通过 `Authorization: Bearer <token>` 回传，token 存 `localStorage`（键 `platform.auth.token`）。
+- 密码哈希用 Web Crypto 的 PBKDF2-SHA256（Node 22+ 与浏览器同构，禁止 import `node:crypto`），存储格式为 `pbkdf2$<迭代次数>$<盐 hex>$<哈希 hex>`；session 表保存 token 与 7 天有效期，过期由 `GET /auth/me` 与登录态读取自然失效。
+- 业务错误统一抛 `AuthError`（`INVALID_INPUT` / `EMAIL_TAKEN` / `INVALID_CREDENTIALS` / `UNAUTHORIZED`），由 Nest 控制器在 HTTP 层映射为 400 / 409 / 401；浏览器内运行时复用同一套控制器，映射只有一份。
+- 前端登录态与接口封装在 `@platform/core` 的 `shared/auth.ts` 与 `hooks/use-auth.ts`，页面只拿 `onSuccess` / `onBack` / `onLogin` / `onRegister` 回调，不直接依赖路由。
 
 ### GitHub Pages
 
 - 静态托管没有服务端重写：聚合入口 `/platform`、`/platform/admin` 依赖前端 UA 判断，具体路径靠目录下的 `index.html`（MPA）。
-- 构建时设置 `PAGES=1`（CI 已配置），入口的 remoteEntry 改为同源绝对路径（`/platform/pc/remoteEntry.js` 等）。
-- CI 同时设置 `VITE_LOCAL_SERVER=1`：Pages 没有后端，`/platform/api/*` 由浏览器内 SQLite（OPFS）接管；Service Worker 注册在 `/platform/sw.js`、作用域为 `/platform/`，因此聚合入口与各独立页都能生效。
+- 构建时设置 `PAGES=1`（`.github/workflows/pages.yml` 的 job 级 `env`），入口的 remoteEntry 改为同源绝对路径（`/platform/pc/remoteEntry.js` 等）。
+- Pages 没有后端，也无法设置 COOP/COEP 响应头，WebContainer 起不来，因此站点只提供静态页面（接口不可用）；需要完整功能请用 `pnpm dev` / `pnpm preview` 或自建服务端。
+- 工作流只有一个 `build` job：`pnpm install --frozen-lockfile` → `pnpm build`（`PAGES=1`）→ 组装 `site/`（各端 `dist` + `admin/index.html` 复用入口页 + `404.html` + `.nojekyll`）→ 校验 8 个必需文件 → `upload-pages-artifact`，再由 `deploy` job 用 `deploy-pages` 发布；push 到 `main` 或手动触发即可，并发组 `pages` 会取消旧任务。
+- 未设置 `VITE_LOCAL_SERVER` 时 Vite 插件不会输出容器产物，因此 Pages 站点里没有 `local-server.cjs`。
 - 部署产物布局（仓库名为 `platform` 时站点根即 `/platform/`）：
 
 ```
 site/                 # → /platform/
   index.html          # 聚合入口
-  assets/ sw.js
+  assets/
   admin/index.html    # /platform/admin 聚合入口（同一份 host 页面）
   pc/index.html       # 独立 PC 端
   m/index.html        # 独立移动端
@@ -148,23 +159,22 @@ site/                 # → /platform/
   404.html            # 未知路径回落到入口
 ```
 
-- 工作流见 `.github/workflows/pages.yml`，push 到 `main` 或手动触发即可发布。
+## 浏览器内本地服务（WebContainer）
 
-## 浏览器内本地服务
-
-设置 `VITE_LOCAL_SERVER=1` 后，同源 `/platform/api` 请求改由浏览器内的 SQLite（OPFS）处理，无需启动 `apps/server`：
+设置 `VITE_LOCAL_SERVER=1` 后，页面用 `@webcontainer/api` 在浏览器里启动**真实的 Nest**，接口不再依赖 `apps/server`：
 
 ```bash
-VITE_LOCAL_SERVER=1 pnpm dev         # 入口与远端一起启动，由入口注册 Service Worker
+VITE_LOCAL_SERVER=1 pnpm dev         # 入口与四端一起启动，各页面自行启动容器
 VITE_LOCAL_SERVER=1 pnpm build       # 未开启时本地服务代码会被 tree-shake 掉
 ```
 
-- 只共享 usecase / 仓储 / 迁移：Nest 用 `apps/server` 的控制器，浏览器用 `packages/server/src/browser/local-api.ts` 里独立的路由表。
-- 数据库访问统一走 `SqlDatabase` 端口：两端都是 SQLite（Node 侧 `node:sqlite`，浏览器侧 sqlite-wasm），查询层用 Drizzle（`sqlite-proxy` 适配该端口，schema/迁移在 `db/sqlite`）；迁移由 `runMigrations` 用 `schema_migrations` 表记录版本，SQLite DDL 保持幂等。
-- `apps/server` 的数据库文件位于 `apps/server/data/platform.sqlite`（已 gitignore），首次启动自动迁移；`packages/server` 的浏览器代码不得引入 Node API，Node 专用代码只放 `src/node`。
-- 每个页面加载时注册 `sw.js` 并启动一个专属 worker。worker 用 Web Locks（`platform-local-db-lock`）选主，leader 独占 OPFS 数据库（SAH Pool VFS）；其他标签页的 worker 通过 BroadcastChannel 把请求转发给 leader。leader 标签页关闭后锁释放，排队的 worker 自动接管并重新打开数据库。
-- `sw.js` 构建时由 `localServerPlugin()` 额外输出，dev 时由中间件实时转换 TS；入口 `portal` 负责注册，拦截 `/platform/api/*`，找不到发起请求的页面、页面或 worker 超时时返回 `503`（`本地服务需要页面处于打开状态` / `本地服务未响应`）。
-- 无痕模式等 OPFS 不可用场景会退回内存数据库，此时数据不跨刷新保留。
+- 容器入口在 `apps/server/src/container`：`main.ts` 用 `NodeAdapter` 监听 3000 并挂载与线上一致的 `AuthController` / `AdminController`；`bridge-database.ts` 把 SQL 排队交给宿主，`bridge.controller.ts` 提供 `GET /api/internal/db/next`（长轮询）与 `POST /api/internal/db/results`（回填）。
+- 容器产物是单文件 CJS：`pnpm build:container` 先 `nest build`，再由 `apps/server/scripts/build-container.mjs` 把 `dist/container/main.js` 连同全部依赖打成 `apps/server/dist-container/server.cjs`（约 2.6 MB），容器内不需要安装依赖。`dev` / `dev:*` / `build` 已内置该步骤；dev 由中间件实时提供 `local-server.cjs`，构建时只有 `VITE_LOCAL_SERVER=1` 才会写进产物目录。
+- `packages/server` 的 barrel 不再导出 Node 驱动：容器产物只消费 `@platform/server` 根导出，`createNodeSqliteDatabase` 改为从 `@platform/server/node` 引入，避免把 `node:sqlite` 打进容器。
+- 宿主侧实现在 `packages/server/src/browser/start-local-server.ts`：取产物 → `WebContainer.boot({ coep: 'credentialless' })` → mount → `node server.cjs` → 等 `server-ready` → 探测 `/api/hello` 可达后写入 `window.__PLATFORM_API_BASE__`。`@platform/shared` 的 `getAPIBase()` 优先读该全局值，未启动时仍走同源 `/platform/api`。
+- 数据库仍只有宿主一份：容器里的 SQL 经长轮询交给页面专属 worker，再落到 OPFS（sqlite-wasm）。worker 用 Web Locks（`platform-local-db-lock`）选主，leader 独占数据库，其他标签页通过 BroadcastChannel 转发；容器不跑迁移，迁移由 leader 启动时执行。
+- 跨域隔离是硬前提：5 个 Vite 配置的 `server` / `preview` 都发送 `Cross-Origin-Opener-Policy: same-origin` + `Cross-Origin-Embedder-Policy: credentialless`，缺失时 `crossOriginIsolated` 为 false，本地服务直接放弃启动；无痕模式等 OPFS 不可用场景会退回内存数据库，数据不跨刷新保留。
+- 只有 Chromium 系浏览器可靠；第三方 Cookie 被拦截时 WebContainer 启动失败，StackBlitz 预览通道被网络或代理拦截时页面访问不到容器（日志打印 `容器内 Nest 已启动，但预览地址不可访问`），两种情况都会回退到同源 `/platform/api`。
 
 ## 编码约定
 

@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "nest start --watch",
     "build": "nest build",
+    "build:container": "nest build && node scripts/build-container.mjs",
     "start": "node dist/main.js",
     "typecheck": "tsc --noEmit"
   },

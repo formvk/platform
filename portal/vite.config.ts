@@ -15,6 +15,22 @@ function remote(name: string, path: string, port: number) {
   }
 }
 
+const apiProxy = {
+  '/platform/api': {
+    target: 'http://localhost:3000',
+    changeOrigin: true,
+    rewrite: (path: string) => path.replace(/^\/platform/, ''),
+  },
+}
+
+// 浏览器内 Nest（WebContainer）依赖跨域隔离后的 SharedArrayBuffer；
+// credentialless 让跨端口的远端资源仍能加载，CORP 头保证远端之间可以互相引用
+const crossOriginHeaders = {
+  'Cross-Origin-Opener-Policy': 'same-origin',
+  'Cross-Origin-Embedder-Policy': 'credentialless',
+  'Cross-Origin-Resource-Policy': 'cross-origin',
+}
+
 const remotes = {
   pc: remote('pc', '/platform/pc/', 5200),
   m: remote('m', '/platform/m/', 5210),
@@ -64,22 +80,12 @@ export default defineConfig({
   ],
   server: {
     port: 5100,
-    proxy: {
-      '/platform/api': {
-        target: 'http://localhost:3000',
-        changeOrigin: true,
-        rewrite: path => path.replace(/^\/platform/, ''),
-      },
-    },
+    headers: crossOriginHeaders,
+    proxy: apiProxy,
   },
   preview: {
     port: 5100,
-    proxy: {
-      '/platform/api': {
-        target: 'http://localhost:3000',
-        changeOrigin: true,
-        rewrite: path => path.replace(/^\/platform/, ''),
-      },
-    },
+    headers: crossOriginHeaders,
+    proxy: apiProxy,
   },
 })
