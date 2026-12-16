@@ -1,0 +1,180 @@
+import type { ApiResponse } from '@platform/types'
+import axios from 'axios'
+import type { AxiosInstance, AxiosRequestConfig, AxiosResponse } from 'axios'
+
+/** 后端约定的成功码：所有成功响应都返回 code 0 */
+export const SUCCESS_CODE = 0
+/** 响应体不符合 { code, message, data } 时使用的错误码 */
+const INVALID_RESPONSE_CODE = -1
+
+/** 统一信封下的业务错误，页面直接用 message 展示 */
+export class ApiError extends Error {
+  constructor(
+    readonly code: number,
+    message: string,
+    readonly data?: unknown
+  ) {
+    super(message)
+    this.name = 'ApiError'
+  }
+}
+
+export interface CreateRequestOptions extends AxiosRequestConfig {
+  /** 非成功响应时的提示回调；不传则只抛 ApiError，由调用方决定怎么展示 */
+  onError?: (message: string, body: ApiResponse<unknown>) => void
+}
+
+/** 带路径参数模板能力的 axios 实例 */
+export interface RequestInstance extends AxiosInstance {
+  /** GET：params 里与 url 占位符同名的字段填进路径，其余作为 query */
+  createGet<T = unknown, P = Record<string, unknown>>(
+    urlTemplate: string,
+    options?: AxiosRequestConfig
+  ): (params?: P, config?: AxiosRequestConfig) => Promise<AxiosResponse<T>>
+  /** POST：data 里与 url 占位符同名的字段填进路径，其余作为请求体 */
+  createPost<T = unknown, P = unknown>(
+    urlTemplate: string,
+    options?: AxiosRequestConfig
+  ): (data?: P, config?: AxiosRequestConfig) => Promise<AxiosResponse<T>>
+  /** PUT：与 createPost 一致 */
+  createPut<T = unknown, P = unknown>(
+    urlTemplate: string,
+    options?: AxiosRequestConfig
+  ): (data?: P, config?: AxiosRequestConfig) => Promise<AxiosResponse<T>>
+  /** DELETE：与 createGet 一致 */
+  createDelete<T = unknown, P = Record<string, unknown>>(
+    urlTemplate: string,
+    options?: AxiosRequestConfig
+  ): (params?: P, config?: AxiosRequestConfig) => Promise<AxiosResponse<T>>
+}
+
+/**
+ * 创建 axios 实例：按 { code, message, data } 解析响应。
+ * 成功时把 response.data 替换成信封里的 data，业务代码不再关心 code；
+ * 失败（code !== 0，或 HTTP 4xx/5xx 带信封）统一抛 ApiError。
+ */
+export function createRequest(options: CreateRequestOptions = {}): RequestInstance {
+  const { onError, ...axiosConfig } = options
+  const instance = axios.create(axiosConfig)
+
+  instance.interceptors.response.use(
+    response => unwrap(response, onError),
+    (error: unknown) => Promise.reject(toApiError(error, onError))
+  )
+
+  /** GET 风格的包装：参数既填路径占位符，也作为 query，占位符用掉的字段不再重复发送 */
+  function createGet<T = unknown, P = Record<string, unknown>>(urlTemplate: string, options?: AxiosRequestConfig) {
+    return (params?: P, config?: AxiosRequestConfig) => {
+      const { url, rest } = resolveUrl(urlTemplate, params)
+
+      return instance.get<T>(url, { ...options, params: rest, ...config })
+    }
+  }
+
+  /** POST 风格的包装：data 里的占位符字段填进路径，其余仍作为请求体 */
+  function createPost<T = unknown, P = unknown>(urlTemplate: string, options?: AxiosRequestConfig) {
+    return (data?: P, config?: AxiosRequestConfig) => {
+      const { url, rest } = resolveUrl(urlTemplate, data)
+      const payload = isRecord(data) ? rest : data
+
+      return instance.post<T>(url, payload, { ...options, ...config })
+    }
+  }
+
+  function createPut<T = unknown, P = unknown>(urlTemplate: string, options?: AxiosRequestConfig) {
+    return (data?: P, config?: AxiosRequestConfig) => {
+      const { url, rest } = resolveUrl(urlTemplate, data)
+      const payload = isRecord(data) ? rest : data
+
+      return instance.put<T>(url, payload, { ...options, ...config })
+    }
+  }
+
+  function createDelete<T = unknown, P = Record<string, unknown>>(urlTemplate: string, options?: AxiosRequestConfig) {
+    return (params?: P, config?: AxiosRequestConfig) => {
+      const { url, rest } = resolveUrl(urlTemplate, params)
+
+      return instance.delete<T>(url, { ...options, params: rest, ...config })
+    }
+  }
+
+  return Object.assign(instance, { createGet, createPost, createPut, createDelete })
+}
+
+/**
+ * 把 `/user/:id/:name` 里的占位符替换成参数值，返回替换后的 url 与剩余参数。
+ * 占位符用掉的字段会从剩余参数里删掉，避免既出现在路径里又出现在 query / body 里。
+ */
+function resolveUrl(urlTemplate: string, source: unknown): { url: string; rest: Record<string, unknown> | undefined } {
+  const rest = isRecord(source) ? { ...source } : undefined
+
+  const url = urlTemplate.replace(/:(\w+)/g, (_match, key: string) => {
+    const value = rest?.[key]
+
+    if (!rest || value === undefined || value === null) {
+      throw new Error(`url 占位符缺少参数：${key}`)
+    }
+
+    delete rest[key]
+    return encodeURIComponent(toPathValue(key, value))
+  })
+
+  return { url, rest }
+}
+
+/** 路径占位符只接受字符串、数字与布尔值，避免把对象拼成 [object Object] */
+function toPathValue(key: string, value: unknown): string {
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    return value.toString()
+  }
+
+  throw new Error(`url 占位符参数类型不合法：${key}`)
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function unwrap<T>(response: AxiosResponse<unknown>, onError?: CreateRequestOptions['onError']): AxiosResponse<T> {
+  const body = readEnvelope(response.data)
+
+  if (!body) {
+    throw new ApiError(INVALID_RESPONSE_CODE, '响应格式错误')
+  }
+
+  if (body.code !== SUCCESS_CODE) {
+    onError?.(body.message, body)
+    throw new ApiError(body.code, body.message, body.data)
+  }
+
+  // 解包后 response.data 即业务数据，service 仍然只取 response.data
+  return { ...response, data: body.data as T }
+}
+
+function toApiError(error: unknown, onError?: CreateRequestOptions['onError']): unknown {
+  if (axios.isAxiosError(error)) {
+    const body = readEnvelope(error.response?.data)
+
+    if (body) {
+      onError?.(body.message, body)
+      return new ApiError(body.code, body.message, body.data)
+    }
+  }
+
+  return error
+}
+
+/** 只接受完整的 { code, message, data }，结构不符按协议错误处理 */
+function readEnvelope(value: unknown): ApiResponse<unknown> | undefined {
+  if (!value || typeof value !== 'object') {
+    return undefined
+  }
+
+  const { code, message, data } = value as { code?: unknown; message?: unknown; data?: unknown }
+
+  if (typeof code !== 'number' || typeof message !== 'string') {
+    return undefined
+  }
+
+  return { code, message, data }
+}

@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 
-import type { AuthSession } from '@platform/types'
+import type { ApiResponse, AuthSession } from '@platform/types'
 import { migrate } from 'drizzle-orm/pglite/migrator'
 import type { Hono } from 'hono'
 
@@ -33,37 +33,43 @@ async function postJson(path: string, body: unknown, token?: string): Promise<Re
 
 async function register(email: string, password = 'password123'): Promise<AuthSession> {
   const response = await postJson('/api/auth/register', { email, password })
-  return (await response.json()) as AuthSession
+  const body = (await response.json()) as ApiResponse<AuthSession>
+  return body.data
 }
 
-test('GET /api/hello 返回问候语', async () => {
+test('GET /api/hello 返回统一信封与问候语', async () => {
   const response = await app.request('/api/hello')
 
   expect(response.status).toBe(200)
-  await expect(response.json()).resolves.toMatchObject({ message: 'Hello from Hono' })
+  await expect(response.json()).resolves.toMatchObject({
+    code: 0,
+    message: 'ok',
+    data: { message: 'Hello from Hono' },
+  })
 })
 
 test('注册返回 201，邮箱被归一，重复注册返回 409', async () => {
   const response = await postJson('/api/auth/register', { email: '  Race@Example.com ', password: 'password123' })
-  const session = (await response.json()) as AuthSession
+  const body = (await response.json()) as ApiResponse<AuthSession>
 
   expect(response.status).toBe(201)
-  expect(session.user.email).toBe('race@example.com')
-  expect(session.token).toHaveLength(64)
+  expect(body.code).toBe(0)
+  expect(body.data.user.email).toBe('race@example.com')
+  expect(body.data.token).toHaveLength(64)
 
   const duplicated = await postJson('/api/auth/register', { email: 'race@example.com', password: 'password123' })
   expect(duplicated.status).toBe(409)
-  await expect(duplicated.json()).resolves.toEqual({ message: '该邮箱已注册' })
+  await expect(duplicated.json()).resolves.toEqual({ code: 409, message: '该邮箱已注册', data: null })
 })
 
 test('注册入参非法时返回 400 与对应文案', async () => {
   const invalidEmail = await postJson('/api/auth/register', { email: 'not-an-email', password: 'password123' })
   expect(invalidEmail.status).toBe(400)
-  await expect(invalidEmail.json()).resolves.toEqual({ message: '请输入有效的邮箱地址' })
+  await expect(invalidEmail.json()).resolves.toEqual({ code: 400, message: '请输入有效的邮箱地址', data: null })
 
   const shortPassword = await postJson('/api/auth/register', { email: 'short@example.com', password: 'short' })
   expect(shortPassword.status).toBe(400)
-  await expect(shortPassword.json()).resolves.toEqual({ message: '密码至少 8 位' })
+  await expect(shortPassword.json()).resolves.toEqual({ code: 400, message: '密码至少 8 位', data: null })
 })
 
 test('登录态：me 需要 token，logout 后失效', async () => {
@@ -71,18 +77,23 @@ test('登录态：me 需要 token，logout 后失效', async () => {
 
   const unauthorized = await app.request('/api/auth/me')
   expect(unauthorized.status).toBe(401)
-  await expect(unauthorized.json()).resolves.toEqual({ message: '请先登录' })
+  await expect(unauthorized.json()).resolves.toEqual({ code: 401, message: '请先登录', data: null })
 
   const me = await app.request('/api/auth/me', { headers: { authorization: `Bearer ${session.token}` } })
   expect(me.status).toBe(200)
-  await expect(me.json()).resolves.toEqual({ id: session.user.id, email: 'session@example.com' })
+  await expect(me.json()).resolves.toEqual({
+    code: 0,
+    message: 'ok',
+    data: { id: session.user.id, email: 'session@example.com' },
+  })
 
   const logout = await postJson('/api/auth/logout', {}, session.token)
   expect(logout.status).toBe(200)
+  await expect(logout.json()).resolves.toEqual({ code: 0, message: 'ok', data: { ok: true } })
 
   const afterLogout = await app.request('/api/auth/me', { headers: { authorization: `Bearer ${session.token}` } })
   expect(afterLogout.status).toBe(401)
-  await expect(afterLogout.json()).resolves.toEqual({ message: '登录状态已失效，请重新登录' })
+  await expect(afterLogout.json()).resolves.toEqual({ code: 401, message: '登录状态已失效，请重新登录', data: null })
 })
 
 test('登录密码错误返回 401，成功后拿到新会话', async () => {
@@ -90,16 +101,20 @@ test('登录密码错误返回 401，成功后拿到新会话', async () => {
 
   const wrong = await postJson('/api/auth/login', { email: 'login@example.com', password: 'wrong-password' })
   expect(wrong.status).toBe(401)
-  await expect(wrong.json()).resolves.toEqual({ message: '邮箱或密码错误' })
+  await expect(wrong.json()).resolves.toEqual({ code: 401, message: '邮箱或密码错误', data: null })
 
-  const ok = await postJson('/api/auth/login', { email: 'Login@Example.com', password: 'password123' })
-  expect(ok.status).toBe(200)
-  await expect(ok.json()).resolves.toMatchObject({ user: { email: 'login@example.com' } })
+  const success = await postJson('/api/auth/login', { email: 'Login@Example.com', password: 'password123' })
+  expect(success.status).toBe(200)
+  await expect(success.json()).resolves.toMatchObject({ code: 0, data: { user: { email: 'login@example.com' } } })
 })
 
 test('GET /api/admin/stats 读取迁移种入的概览数据', async () => {
   const response = await app.request('/api/admin/stats')
 
   expect(response.status).toBe(200)
-  await expect(response.json()).resolves.toEqual({ users: 128, forms: 36, submissions: 12048 })
+  await expect(response.json()).resolves.toEqual({
+    code: 0,
+    message: 'ok',
+    data: { users: 128, forms: 36, submissions: 12048 },
+  })
 })

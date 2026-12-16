@@ -33,8 +33,7 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # Pages 没有后端，构建时可设置 VITE_MOCK=1 让页面走前端 mock（数据存 IndexedDB）：
-      # 不设置时产物只提供静态页面，接口需要自建服务端
+      # Pages 没有后端，产物只提供静态页面，接口需要自建服务端
       - run: pnpm build
 
       - name: 组装静态站点

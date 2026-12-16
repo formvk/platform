@@ -1,5 +1,6 @@
 import type { Handler } from 'hono'
 
+import { ok } from '../../shared/http'
 import type { AdminService } from './admin.service'
 
 export interface AdminHandlers {
@@ -8,6 +9,6 @@ export interface AdminHandlers {
 
 export function createAdminHandlers(service: AdminService): AdminHandlers {
   return {
-    stats: async context => context.json(await service.getSummary()),
+    stats: async context => context.json(ok(await service.getSummary())),
   }
 }

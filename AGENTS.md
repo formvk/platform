@@ -61,7 +61,7 @@ src/
     <domain>.repository.ts 唯一接触 Drizzle 查询的地方
     <domain>.schema.ts    pg-core 表定义，只做表定义
     <domain>.dto.ts       zod 入参校验与归一
-  shared/                 errors.ts（AppError）、http.ts（bearer token 解析）
+  shared/                 errors.ts（AppError）、http.ts（ok / fail 信封、bearer token 解析）
   lib/                    clock.ts、password.ts、token.ts、env.ts（dataDir 决策）
   node/                   Node 专用实现（migrations.ts：drizzle-orm/pglite/migrator）
   browser/                client.ts（Web Locks 选主 + Hono）、vite.mts（构建期插件）
@@ -121,16 +121,23 @@ containers/
 
 ```
 services/
-  request.ts     axios 实例：baseURL、登录态请求头、错误文案与 mock / 本地服务 adapter
+  request.ts     axios 实例：登录态请求头与本地服务 adapter（信封解析来自 @platform/shared）
   types/         每个业务域一个文件：接口入参与返回结构，具体类型复用 @platform/types
-  mocks/         每个业务域一个文件：按「方法 路径」注册 mock 路由
   <domain>.ts    每个业务域一个 service 类（如 AuthService）并导出单例
   index.ts       barrel
 ```
 
 - 模型与 hook 只依赖 service，不直接调 axios / fetch；service 里写相对路径（如 `/auth/login`），baseURL 由 `request.ts` 统一设为 `/platform/api`。
 - `types/` 里能复用 `@platform/types` 的结构直接别名导出（如 `AuthSession`），只有请求参数与返回包装确实不同才新增类型。
-- `request.ts` 按开关切换 adapter：`VITE_MOCK=1` 换 mock 路由表，`VITE_LOCAL_SERVER=1` 换浏览器内 Hono（动态引入 `@platform/server/browser/client`，未开启时连同 PGlite 一起被 tree-shake），都不设置走同源 `/platform/api`；service、模型与页面都不区分三种模式。
+- `request.ts` 用 `@platform/shared` 的 `createRequest` 建实例并注入登录态头：`VITE_LOCAL_SERVER=1` 时把 adapter 换成浏览器内 Hono + PGlite（动态引入 `@platform/server/browser/client`，未开启时连同 PGlite 一起被 tree-shake），不设置走同源 `/platform/api`；service、模型与页面都不区分两种模式。
+
+### 接口约定（统一信封）
+
+- 后端所有接口（含错误）固定返回 `{ code, message, data }`：成功 `code === 0`、`message` 为 `'ok'`、`data` 放业务数据；失败 `code` 复用 HTTP 状态码（400 / 401 / 404 / 409 / 500），`data` 默认为 `null`，需要时通过 `fail()` 的第三个参数携带错误详情。
+- 类型 `ApiResponse<T>` 定义在 `@platform/types`，后端用 `packages/server/src/shared/http.ts` 的 `ok()` / `fail()` 组装，别在 handler 里手写信封。
+- 前端解包与抛错由 `@platform/shared` 的 `createRequest` 负责：成功时把 `response.data` 换成信封里的 `data`，service 仍然只写 `.then(response => response.data)`；失败统一抛 `ApiError`（带 `code` / `message` / `data`），页面直接用 `message` 展示。
+- 带路径参数的接口用实例上的 `createGet` / `createPost` / `createPut` / `createDelete`：`request.createGet<Result, Params>('/user/:id/:name')({ id, name, page })` 会把 `id` / `name` 填进路径（URL 编码），并从 query（post/put 是 body）里删掉，不用再传一次；占位符缺值直接抛错。
+- 需要 toast 时给 `createRequest({ onError })` 传回调（PC / 移动端各自传 UI 库的提示方法），shared 本身不依赖任何 UI 库。
 
 ## 技术栈与工具链
 
@@ -206,16 +213,15 @@ pnpm build           # 构建入口与四个前端
 - 只有 PC 与移动端提供登录注册页（`packages/{pc,mobile}/src/containers/{login,register}`），配置后台两端不接入。
 - 接口：`POST /platform/api/auth/register`（201）、`POST /platform/api/auth/login`、`GET /platform/api/auth/me`、`POST /platform/api/auth/logout`；登录态用服务端 session token，前端通过 `Authorization: Bearer <token>` 回传，token 存 `localStorage`（键 `platform.auth.token`）。
 - 密码哈希用 Web Crypto 的 PBKDF2-SHA256（禁止 import `node:crypto`），存储格式为 `pbkdf2$<迭代次数>$<盐 hex>$<哈希 hex>`；session 表保存 token 与 7 天有效期，过期由 `GET /auth/me` 与登录态读取自然失效。
-- 业务错误统一抛 `AuthError`（`INVALID_INPUT` / `EMAIL_TAKEN` / `INVALID_CREDENTIALS` / `UNAUTHORIZED`），由 Hono 的 `app.onError` 在 HTTP 层映射为 400 / 409 / 401。
+- 业务错误统一抛 `AppError`（`INVALID_INPUT` / `UNAUTHORIZED` / `CONFLICT` / `NOT_FOUND`），由 `app.onError`（`middleware/error.ts`）映射为 400 / 401 / 409 / 404，响应体为 `fail(status, message)` 的 `{ code, message, data: null }`。
 - 前端登录态与接口封装在 `@platform/core` 的 `services/auth.ts`（`AuthService`）、`shared/auth.ts`（token 存储）与 `hooks/use-auth.ts`，页面只拿 `onSuccess` / `onBack` / `onLogin` / `onRegister` 回调，不直接依赖路由。
 
 ### GitHub Pages
 
 - 静态托管没有服务端重写：聚合入口 `/platform`、`/platform/admin` 依赖前端 UA 判断，具体路径靠目录下的 `index.html`（MPA）。
 - 构建时设置 `PAGES=1`（`.github/workflows/pages.yml` 的 job 级 `env`），入口的 remoteEntry 改为同源绝对路径（`/platform/pc/remoteEntry.js` 等）。
-- Pages 没有后端，因此站点默认只提供静态页面（接口不可用）；构建时设置 `VITE_MOCK=1` 可让接口走前端 mock（数据存 IndexedDB，见下方「Mock 模式」）。
+- Pages 没有后端，因此站点只提供静态页面，接口不可用；需要真实接口时自建服务端，或在本地用 `VITE_LOCAL_SERVER=1` 验证。
 - 工作流只有一个 `build` job：`pnpm install --frozen-lockfile` → `pnpm build`（`PAGES=1`）→ 组装 `site/`（各端 `dist` + `admin/index.html` 复用入口页 + `404.html` + `.nojekyll`）→ 校验 8 个必需文件 → `upload-pages-artifact`，再由 `deploy` job 用 `deploy-pages` 发布；push 到 `main` 或手动触发即可，并发组 `pages` 会取消旧任务。
-- 未设置 `VITE_MOCK` 时页面不启用 mock，接口仍指向同源 `/platform/api`，因此 Pages 站点里的登录注册不可用。
 - Pages 不能设置 COOP / COEP，但 PGlite 用 IndexedDB 持久化，不依赖跨域隔离；当前工作流没有开启 `VITE_LOCAL_SERVER`，站点仍只提供静态页面。
 - 部署产物布局（仓库名为 `platform` 时站点根即 `/platform/`）：
 
@@ -231,26 +237,6 @@ site/                 # → /platform/
   404.html            # 未知路径回落到入口
 ```
 
-## Mock 模式（VITE_MOCK）
-
-设置 `VITE_MOCK=1` 后 `services/request.ts` 把 axios 的 adapter 换成 mock 路由表，接口不出网、调用方式与真实请求完全一致；可变数据（注册用户、会话）落在 IndexedDB，刷新与多标签共享：
-
-```bash
-VITE_MOCK=1 pnpm dev:pc    # 只起 PC 端，接口走 mock
-VITE_MOCK=1 pnpm build     # 产物同样走 mock，静态部署也能登录注册
-```
-
-不设置时请求照旧打到同源 `/platform/api`（由 Vite 代理到 `localhost:3000`）。
-
-- mock 按业务域放在 `core/src/services/mocks/<domain>.ts`（配置后台在 `admin/core/src/services/mocks/`），每个文件导出一张「`方法 路径` → 处理函数」的路由表，由同目录 `mocks/index.ts` 汇总。
-- 处理函数收到 `{ data, params, headers }`，返回结构必须与 `services/types/` 的返回类型一致；未注册的接口直接抛「mock 模式未实现的接口」，不会静默走真实网络。
-- IndexedDB 封装在 `@platform/shared` 的 `mock-storage.ts`：库名 `platform-mock`，`users`（自增 id）与 `sessions`（token 主键）两个对象仓库，连接懒打开并缓存，打开失败时清空缓存以便重试。
-- IndexedDB 按 origin 隔离：dev 下各端端口不同（5100 / 5200 / 5210 / 5220 / 5230），mock 数据互不可见；同源部署（都挂在 `/platform/*` 下）时四端共享同一份数据。
-- 覆盖 `auth/register`、`auth/login`、`auth/me`、`auth/logout`、`hello`、`admin/stats`；校验与错误文案和真实接口一致（如「该邮箱已注册」「邮箱或密码错误」），`admin/stats` 的用户数取自 IndexedDB 实际注册数。
-- mock 只存 SHA-256(email + 密码) 摘要，仅用于本地演示，不替代服务端的 PBKDF2；会话 token 为 UUID、7 天有效，仍存 `localStorage`（`platform.auth.token`）并以 `Authorization: Bearer` 回传。
-- 未开启 mock 时 adapter 分支与 `mocks/` 目录会被 tree-shake，产物里不含 `platform-mock`。
-- 新增需要 mock 的接口时，在对应业务域的 `mocks/<domain>.ts` 里补一条路由，不要在 service 里写 mock 分支。
-
 ## 浏览器内本地服务（VITE_LOCAL_SERVER）
 
 设置 `VITE_LOCAL_SERVER=1` 后 `services/request.ts` 把 adapter 换成浏览器内的 Hono 应用，接口与 Node 侧共用同一份实现（路由、service、Drizzle 仓储、迁移）：
@@ -259,7 +245,7 @@ VITE_MOCK=1 pnpm build     # 产物同样走 mock，静态部署也能登录注�
 VITE_LOCAL_SERVER=1 pnpm dev:pc    # 不依赖后端即可注册登录、刷新保持
 ```
 
-- adapter 优先级：`VITE_MOCK=1` > `VITE_LOCAL_SERVER=1` > 同源 `/platform/api`。
+- adapter 只有两种模式：`VITE_LOCAL_SERVER=1` 走浏览器内 Hono，否则走同源 `/platform/api`。
 - Hono 应用跑在页面主线程（`packages/server/src/browser/client.ts` 里 `createServerApp` + `app.fetch`），数据库由 `db/index.ts` 的 `getDb()` 按运行时选 dataDir：浏览器是 `idb://pglite-database` 的 PGlite，Node 是 `PGLITE_DATA_DIR`（默认 `./pgdata`），schema、仓储与迁移完全共用。
 - 首次请求会 `getDb()` 建库并用 `@proj-airi/drizzle-orm-browser-migrator/pglite` 的 `migrate()` 跑迁移；迁移 SQL 由 `@proj-airi/unplugin-drizzle-orm-migrations` 在构建期内联成虚拟模块 `virtual:drizzle-migrations.sql`，因此四个 app 的 `vite.config.ts` 都要注册 `drizzleMigrationsPlugin()`；初始化失败时清空缓存的 app，下次请求重新建库。
 - 多标签用 Web Locks 选主：抢到 `platform-local-server` 锁的标签页独占 PGlite，其余标签页通过 BroadcastChannel 把请求转发给 leader 并等待响应；转发超时（leader 已关闭）时清掉选主结果重新竞争，因此不要绕过 `requestLocalServer` 直接 new PGlite。

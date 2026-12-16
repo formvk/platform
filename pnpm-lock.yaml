@@ -670,6 +670,9 @@ importers:
       '@platform/types':
         specifier: workspace:*
         version: link:../types
+      axios:
+        specifier: 'catalog:'
+        version: 1.22.0(debug@4.4.3)
 
   packages/types: {}
 

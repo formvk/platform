@@ -1,5 +1,6 @@
 import type { Handler } from 'hono'
 
+import { ok } from '../../shared/http'
 import type { HealthService } from './health.service'
 
 export interface HealthHandlers {
@@ -8,6 +9,6 @@ export interface HealthHandlers {
 
 export function createHealthHandlers(service: HealthService): HealthHandlers {
   return {
-    hello: context => context.json(service.getGreeting()),
+    hello: context => context.json(ok(service.getGreeting())),
   }
 }

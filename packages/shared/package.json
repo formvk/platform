@@ -18,6 +18,7 @@
     "test": "vp test"
   },
   "dependencies": {
-    "@platform/types": "workspace:*"
+    "@platform/types": "workspace:*",
+    "axios": "catalog:"
   }
 }

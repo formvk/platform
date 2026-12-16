@@ -2,7 +2,7 @@ import type { Context, Handler } from 'hono'
 
 import type { AuthEnv } from '../../middleware/auth'
 import { AppError } from '../../shared/errors'
-import { readBearerToken } from '../../shared/http'
+import { ok, readBearerToken } from '../../shared/http'
 import { loginDto, registerDto } from './auth.dto'
 import type { AuthService } from './auth.service'
 
@@ -23,7 +23,7 @@ export function createAuthHandlers(service: AuthService): AuthHandlers {
         throw new AppError('INVALID_INPUT', readIssueMessage(result.error.issues))
       }
 
-      return context.json(await service.register(result.data), 201)
+      return context.json(ok(await service.register(result.data)), 201)
     },
 
     login: async context => {
@@ -33,14 +33,14 @@ export function createAuthHandlers(service: AuthService): AuthHandlers {
         throw new AppError('INVALID_INPUT', readIssueMessage(result.error.issues))
       }
 
-      return context.json(await service.login(result.data))
+      return context.json(ok(await service.login(result.data)))
     },
 
-    me: context => context.json(context.get('user')),
+    me: context => context.json(ok(context.get('user'))),
 
     logout: async context => {
       await service.logout(readBearerToken(context.req.header('authorization')))
-      return context.json({ ok: true })
+      return context.json(ok({ ok: true }))
     },
   }
 }
