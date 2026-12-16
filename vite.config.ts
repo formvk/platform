@@ -44,13 +44,6 @@ export default defineConfig({
         },
       },
       {
-        // Nest 的构造函数注入依赖 design:paramtypes 元数据，被注入的类必须保留值导入
-        files: ['apps/server/**'],
-        rules: {
-          'typescript/consistent-type-imports': 'off',
-        },
-      },
-      {
         // types 包会被服务端 nodenext 编译直接读取，内部相对导入必须带 .js 扩展名
         files: ['packages/types/**'],
         rules: {

@@ -1,3 +1,3 @@
 export * from './api'
-export * from './request'
+export * from './mock-storage'
 export * from './url'

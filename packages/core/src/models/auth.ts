@@ -1,15 +1,8 @@
 import { action, computed, observable } from '@formvk/reactive'
 import type { AuthCredentials, AuthSession, AuthUser } from '@platform/types'
 
-import {
-  clearAuthToken,
-  fetchCurrentUser,
-  loginAccount,
-  logoutAccount,
-  readAuthToken,
-  registerAccount,
-  saveAuthToken,
-} from '../shared/auth'
+import { authService } from '../services'
+import { clearAuthToken, readAuthToken, saveAuthToken } from '../shared/auth'
 
 /**
  * 登录态业务模型：`@observable` 存可写状态、`@computed` 派生只读值、`@action` 包裹写操作，
@@ -37,7 +30,7 @@ export class AuthModel {
     this.loading = true
 
     try {
-      this.user = await fetchCurrentUser()
+      this.user = await authService.me()
     } catch {
       this.reset()
     } finally {
@@ -46,16 +39,16 @@ export class AuthModel {
   }
 
   @action async login(credentials: AuthCredentials): Promise<AuthUser> {
-    return this.applySession(loginAccount(credentials))
+    return this.applySession(authService.login(credentials))
   }
 
   @action async register(credentials: AuthCredentials): Promise<AuthUser> {
-    return this.applySession(registerAccount(credentials))
+    return this.applySession(authService.register(credentials))
   }
 
   @action async logout(): Promise<void> {
     try {
-      await logoutAccount()
+      await authService.logout()
     } catch {
       // 会话已失效时也允许退出
     }

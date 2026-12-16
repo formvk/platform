@@ -1,4 +1,4 @@
-import type { SqlDatabase } from '../ports/sql-database'
+import type { PGlite } from '@electric-sql/pglite'
 
 export interface Migration {
   version: number
@@ -10,24 +10,23 @@ const MIGRATIONS_TABLE = `CREATE TABLE IF NOT EXISTS schema_migrations (
   applied_at VARCHAR(32) NOT NULL
 )`
 
-/** 与方言无关的迁移执行器：用 schema_migrations 表记录已应用的版本。 */
-export async function runMigrations(db: SqlDatabase, migrations: readonly Migration[]): Promise<void> {
-  await db.exec(MIGRATIONS_TABLE)
+/** 与运行时无关的迁移执行器：用 schema_migrations 表记录已应用的版本。 */
+export async function runMigrations(client: PGlite, migrations: readonly Migration[]): Promise<void> {
+  await client.exec(MIGRATIONS_TABLE)
 
-  const applied = new Set(
-    (await db.all<{ version: number }>('SELECT version FROM schema_migrations')).map(row => row.version)
-  )
+  const { rows } = await client.query<{ version: number }>('SELECT version FROM schema_migrations')
+  const applied = new Set(rows.map(row => row.version))
 
   for (const migration of migrations) {
     if (applied.has(migration.version)) {
       continue
     }
 
-    await db.transaction(async tx => {
+    await client.transaction(async tx => {
       for (const statement of migration.statements) {
         await tx.exec(statement)
       }
-      await tx.run('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)', [
+      await tx.query('INSERT INTO schema_migrations (version, applied_at) VALUES ($1, $2)', [
         migration.version,
         new Date().toISOString(),
       ])

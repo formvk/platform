@@ -4,7 +4,7 @@ import type { Clock } from '../ports/clock'
 
 export function createGetGreeting(clock: Clock) {
   return (): Greeting => ({
-    message: 'Hello from NestJS',
+    message: 'Hello from Hono',
     time: clock.now().toISOString(),
   })
 }

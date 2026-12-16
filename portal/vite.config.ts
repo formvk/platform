@@ -1,5 +1,5 @@
 import { federation } from '@module-federation/vite'
-import { decoratorPlugin, localServerPlugin } from '@platform/server/browser/vite'
+import { decoratorPlugin } from '@platform/server/browser/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite-plus'
 
@@ -23,14 +23,6 @@ const apiProxy = {
   },
 }
 
-// 浏览器内 Nest（WebContainer）依赖跨域隔离后的 SharedArrayBuffer；
-// credentialless 让跨端口的远端资源仍能加载，CORP 头保证远端之间可以互相引用
-const crossOriginHeaders = {
-  'Cross-Origin-Opener-Policy': 'same-origin',
-  'Cross-Origin-Embedder-Policy': 'credentialless',
-  'Cross-Origin-Resource-Policy': 'cross-origin',
-}
-
 const remotes = {
   pc: remote('pc', '/platform/pc/', 5200),
   m: remote('m', '/platform/m/', 5210),
@@ -43,7 +35,6 @@ export default defineConfig({
   plugins: [
     react(),
     decoratorPlugin(),
-    localServerPlugin(),
     {
       // Vite 的 base 中间件只认 /platform/，这里把 /platform 重定向到带斜杠的入口
       name: 'platform:redirect-base',
@@ -81,12 +72,10 @@ export default defineConfig({
   ],
   server: {
     port: 5100,
-    headers: crossOriginHeaders,
     proxy: apiProxy,
   },
   preview: {
     port: 5100,
-    headers: crossOriginHeaders,
     proxy: apiProxy,
   },
 })

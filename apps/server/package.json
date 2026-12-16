@@ -2,25 +2,19 @@
   "name": "@platform/app-server",
   "version": "0.0.0",
   "private": true,
+  "type": "module",
   "scripts": {
-    "dev": "nest start --watch",
-    "build": "nest build",
-    "build:container": "nest build && node scripts/build-container.mjs",
+    "dev": "tsx watch src/main.ts",
+    "build": "tsc -p tsconfig.json",
     "start": "node dist/main.js",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@nestjs/common": "catalog:",
-    "@nestjs/core": "catalog:",
-    "@nestjs/platform-node": "catalog:",
-    "@platform/server": "workspace:*",
-    "@platform/types": "workspace:*",
-    "reflect-metadata": "catalog:",
-    "rxjs": "catalog:"
+    "@hono/node-server": "catalog:",
+    "@platform/server": "workspace:*"
   },
   "devDependencies": {
-    "@nestjs/cli": "catalog:",
-    "@nestjs/schematics": "catalog:",
-    "@types/node": "catalog:"
+    "@types/node": "catalog:",
+    "tsx": "catalog:"
   }
 }

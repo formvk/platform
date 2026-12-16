@@ -1,6 +1,5 @@
 node_modules
 dist
-dist-container
 coverage
 *.tsbuildinfo
 *.log

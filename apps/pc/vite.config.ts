@@ -1,5 +1,5 @@
 import { federation } from '@module-federation/vite'
-import { decoratorPlugin, localServerPlugin } from '@platform/server/browser/vite'
+import { decoratorPlugin } from '@platform/server/browser/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig, lazyPlugins } from 'vite-plus'
 
@@ -11,21 +11,16 @@ const apiProxy = {
   },
 }
 
-// 浏览器内 Nest（WebContainer）依赖跨域隔离后的 SharedArrayBuffer；
-// credentialless 让跨端口的远端资源仍能加载，CORP 头保证聚合入口能引用本端资源
-const crossOriginHeaders = {
-  'Cross-Origin-Opener-Policy': 'same-origin',
-  'Cross-Origin-Embedder-Policy': 'credentialless',
-  'Cross-Origin-Resource-Policy': 'cross-origin',
-}
-
 export default defineConfig({
   // 由入口项目按 /platform/pc 动态加载
   base: '/platform/pc/',
+  // PGlite 的 wasm 通过 new URL 定位，预打包会破坏相对路径
+  optimizeDeps: {
+    exclude: ['@electric-sql/pglite'],
+  },
   plugins: lazyPlugins(() => [
     react(),
     decoratorPlugin(),
-    localServerPlugin(),
     federation({
       name: 'pc',
       filename: 'remoteEntry.js',
@@ -38,12 +33,10 @@ export default defineConfig({
   ]),
   server: {
     port: 5200,
-    headers: crossOriginHeaders,
     proxy: apiProxy,
   },
   preview: {
     port: 5200,
-    headers: crossOriginHeaders,
     proxy: apiProxy,
   },
 })

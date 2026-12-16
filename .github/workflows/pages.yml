@@ -33,8 +33,8 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # Pages 没有 COOP/COEP 响应头，WebContainer 起不来，因此不设置 VITE_LOCAL_SERVER：
-      # 界面仍可访问，接口需要自建服务端（或本地 pnpm dev 联调）
+      # Pages 没有后端，构建时可设置 VITE_MOCK=1 让页面走前端 mock（数据存 IndexedDB）：
+      # 不设置时产物只提供静态页面，接口需要自建服务端
       - run: pnpm build
 
       - name: 组装静态站点

@@ -1,6 +1,7 @@
 import { action, observable } from '@formvk/reactive'
-import { getAPIBase, requestJSON } from '@platform/shared'
 import type { AdminSummary } from '@platform/types'
+
+import { adminSummaryService } from '../services'
 
 /** 配置后台概览的业务模型，数据、加载态与错误都在模型里统一维护 */
 export class AdminSummaryModel {
@@ -19,7 +20,7 @@ export class AdminSummaryModel {
     this.error = undefined
 
     try {
-      this.data = await requestJSON<AdminSummary>(`${getAPIBase()}/admin/stats`)
+      this.data = await adminSummaryService.get()
     } catch (reason) {
       this.error = reason
     } finally {

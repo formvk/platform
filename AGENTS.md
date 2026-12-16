@@ -11,19 +11,19 @@ apps/
   mobile/    移动端运行时壳（模块联邦 remote，base /platform/m/）
   admin/     配置后台 PC 运行时壳（模块联邦 remote，base /platform/admin/pc/）
   admin-mobile/ 配置后台移动端运行时壳（模块联邦 remote，base /platform/admin/m/）
-  server/    NestJS 运行时壳（NodeAdapter、模块、控制器，端口 3000）
+  server/    Hono 运行时壳（Node 启动入口，端口 3000）
 packages/
   shared/         所有端公用的工具方法，无框架依赖
   types/          所有端基础公用类型（仅类型，无运行时产物）
   hooks/          所有端公用的 React hooks
   components/     所有端公用的组件与 icons
-  core/           应用模型与 hooks
+  core/           应用模型、services 与 hooks
   pc/             PC 端容器、组件与表单/图表实现
   mobile/         移动端容器、组件与表单/图表实现
-  admin/core/     配置后台模型与 hooks
+  admin/core/     配置后台模型、services 与 hooks
   admin/pc/       配置后台 PC 端容器、组件与表单/图表实现
   admin/mobile/   配置后台移动端容器、组件与表单/图表实现
-  server/         服务端核心逻辑（usecases、ports、db 迁移与仓储、Node 驱动、浏览器内运行时）
+  server/         服务端核心逻辑（Hono 应用、usecases、ports、db 迁移与仓储、Node / 浏览器驱动）
 ```
 
 依赖方向：
@@ -31,11 +31,12 @@ packages/
 ```
 apps/server → packages/server → packages/types
 apps/* → packages/{pc,mobile} / packages/admin/{pc,mobile} → core / admin-core → hooks / components / shared / types
-apps/* → @platform/server/browser（浏览器内本地服务：WebContainer 启动器、OPFS worker 与 Vite 插件）
-portal → 运行时通过模块联邦加载 apps/* 暴露的 ./App（无编译期依赖）
+apps/* 与 portal → @platform/server/browser/vite（构建期插件，无运行时依赖）
+core / admin-core → @platform/server/browser/client（VITE_LOCAL_SERVER 时才动态引入）
+portal → 运行时通过模块联邦加载 apps/* 暴露的 ./App（不依赖 apps/* 的编译期产物）
 ```
 
-- 业务用例（usecases）与端口（ports）统一放 `packages/server`，不得依赖 Nest 或 Node API；Nest 模块、控制器等运行时装配保留在 `apps/server`；服务端可依赖 `@platform/types`，前后端包之间不得互相引用。
+- Hono 应用、业务用例（usecases）与端口（ports）统一放 `packages/server`，不得依赖 Nest 或 Node API；`apps/server` 只负责用 `@hono/node-server` 启动；服务端可依赖 `@platform/types`，前后端包之间不得互相引用。
 - 页面与 UI 放 `packages/{pc,mobile,admin/pc,admin/mobile}`，数据与 hooks 放 `core` / `admin/core`，跨端通用能力下沉到 `shared` / `hooks` / `components`，跨端类型放 `types`。
 
 ## 前端包目录结构
@@ -83,16 +84,31 @@ containers/
   - `core/src/hooks/use-root.ts` 的 `useRootCreator()` 用 `useMemo` 创建根模型并在挂载时触发全局模型初始化，再用 `createContextHook<RootModel>('Root')` 导出 `RootProvider` 与 `useRoot`；
   - 各域 hook（如 `useAuth`）只是 `useRoot()` 取字段的封装；容器读到模型后用 `useObserver(() => ...)` 订阅渲染，页面不各自维护 loading / data；
   - `RootProvider` 只在各 app 的 `App.tsx` 注入一次，配置后台对应 `AdminRootProvider`。
+- 接口请求统一走 services 层（`core` 与 `admin/core` 同构，`src/services/`）：
+
+```
+services/
+  request.ts     axios 实例：baseURL、登录态请求头、错误文案与 mock / 本地服务 adapter
+  types/         每个业务域一个文件：接口入参与返回结构，具体类型复用 @platform/types
+  mocks/         每个业务域一个文件：按「方法 路径」注册 mock 路由
+  <domain>.ts    每个业务域一个 service 类（如 AuthService）并导出单例
+  index.ts       barrel
+```
+
+- 模型与 hook 只依赖 service，不直接调 axios / fetch；service 里写相对路径（如 `/auth/login`），baseURL 由 `request.ts` 统一设为 `/platform/api`。
+- `types/` 里能复用 `@platform/types` 的结构直接别名导出（如 `AuthSession`），只有请求参数与返回包装确实不同才新增类型。
+- `request.ts` 按开关切换 adapter：`VITE_MOCK=1` 换 mock 路由表，`VITE_LOCAL_SERVER=1` 换浏览器内 Hono（动态引入 `@platform/server/browser/client`，未开启时连同 PGlite 一起被 tree-shake），都不设置走同源 `/platform/api`；service、模型与页面都不区分三种模式。
 
 ## 技术栈与工具链
 
-React 19、React Router 8（`react-router`）、antd 6（PC 与配置后台）、antd-mobile 5（移动端）、NestJS 12（`@nestjs/platform-node` / `NodeAdapter`）、Less、Vite+（`vp` CLI）。
+React 19、React Router 8（`react-router`）、antd 6（PC 与配置后台）、antd-mobile 5（移动端）、axios（数据层请求）、Hono 4 + `@hono/node-server`、Drizzle ORM（`drizzle-orm/pglite`）、PGlite（浏览器 IndexedDB / Node 文件目录）、Less、Vite+（`vp` CLI）。
 
 - 统一使用 `vp`：`vp dev` / `vp build` / `vp check` / `vp lint` / `vp fmt` / `vp test`。不要新增独立的 vite / vitest / eslint / prettier 配置文件。
 - 测试统一从 `vite-plus/test` 引入 `expect` / `test`，不要额外声明 vitest 依赖。
 - 依赖版本统一写在 `pnpm-workspace.yaml` 的 catalog，包内用 `catalog:`；typescript、vite、vite-plus、less、@types/* 等公共构建与类型依赖只放根目录 `devDependencies`。
-- 所有内部包命名为 `@platform/*` 且 `private: true`，`exports` 直指 `src/index.ts`，源码直连、无预构建步骤；跨包引用一律使用包名，不要配置路径别名或写相对路径。唯一例外是 `@platform/server`：Nest 运行时无法直接执行 TS，该包由 `tsc` 编译到 `dist`，`exports` 指向 `dist/index.js` 与 `dist/index.d.ts`。
+- 所有内部包命名为 `@platform/*` 且 `private: true`，`exports` 直指 `src/index.ts`，源码直连、无预构建步骤；跨包引用一律使用包名，不要配置路径别名或写相对路径。唯一例外是 `@platform/server`：Node 运行时不能直接执行 TS，主入口由 `tsc` 编译到 `dist`（`exports` 指向 `dist/index.js` 与 `dist/index.d.ts`），`./browser/client` 与 `./browser/vite` 仍直指源码，供前端构建读取。
 - Vite 内置转换只支持 legacy 装饰器，标准（TC39）装饰器会被原样保留、浏览器直接语法报错，因此 `decoratorPlugin()`（`@platform/server/browser/vite`）先用 TypeScript 把含装饰器的文件降级成 `__esDecorate` 辅助函数。5 个应用配置与根 `vite.config.ts` 都已接入，新增可构建入口时不要漏掉。
+- 四个 app 的 `vite.config.ts` 需要把 `@electric-sql/pglite` 加进 `optimizeDeps.exclude`：它的 wasm / data 用 `new URL(..., import.meta.url)` 定位，被预打包后相对路径会失效。
 
 ## 常用命令
 
@@ -101,20 +117,19 @@ pnpm install
 pnpm dev             # 入口 + 四端 dev（5 个进程），统一入口 http://localhost:5100/platform/
 pnpm preview         # 先构建再以 preview 模式启动入口与四端
 pnpm dev:portal      # 只启动入口，http://localhost:5100/platform/
-pnpm dev:server      # NestJS，http://localhost:3000（先构建 packages/server，再并行 watch）
+pnpm dev:server      # Hono（Node），http://localhost:3000（先构建 packages/server，再并行 watch）
 pnpm dev:pc          # http://localhost:5200/platform/pc/
 pnpm dev:mobile      # http://localhost:5210/platform/m/
 pnpm dev:admin       # http://localhost:5220/platform/admin/pc/
 pnpm dev:admin-mobile # http://localhost:5230/platform/admin/m/
-pnpm build:container # 构建浏览器内运行时产物（packages/server + Nest 单文件 bundle）
 pnpm check           # 格式化 + Lint + 类型检查 + 样式检查
 pnpm lint:css        # stylelint 校验 Less 类名前缀
 pnpm test            # vp test run
 pnpm typecheck       # 递归执行各包 tsc --noEmit
-pnpm build           # 先构建 packages/server 与容器产物，再构建入口与四个前端
+pnpm build           # 构建入口与四个前端
 ```
 
-修改 `packages/server` 后需重启 `apps/server` 进程（Nest watch 不监听依赖包）；浏览器侧源码由 Vite 直接消费会热更新，改动 Vite 插件或依赖清单时才需重启前端 dev server。
+`apps/server` 用 `tsx watch src/main.ts` 启动，`packages/server` 的 dist 变化会触发它自动重启；改动 Vite 插件或依赖清单时才需重启前端 dev server。
 
 五个前端 dev/preview server 均把 `/platform/api` 转发到 `http://localhost:3000`（转发时去掉 `/platform` 前缀）。
 
@@ -156,17 +171,18 @@ pnpm build           # 先构建 packages/server 与容器产物，再构建入�
 
 - 只有 PC 与移动端提供登录注册页（`packages/{pc,mobile}/src/containers/{login,register}`），配置后台两端不接入。
 - 接口：`POST /platform/api/auth/register`（201）、`POST /platform/api/auth/login`、`GET /platform/api/auth/me`、`POST /platform/api/auth/logout`；登录态用服务端 session token，前端通过 `Authorization: Bearer <token>` 回传，token 存 `localStorage`（键 `platform.auth.token`）。
-- 密码哈希用 Web Crypto 的 PBKDF2-SHA256（Node 22+ 与浏览器同构，禁止 import `node:crypto`），存储格式为 `pbkdf2$<迭代次数>$<盐 hex>$<哈希 hex>`；session 表保存 token 与 7 天有效期，过期由 `GET /auth/me` 与登录态读取自然失效。
-- 业务错误统一抛 `AuthError`（`INVALID_INPUT` / `EMAIL_TAKEN` / `INVALID_CREDENTIALS` / `UNAUTHORIZED`），由 Nest 控制器在 HTTP 层映射为 400 / 409 / 401；浏览器内运行时复用同一套控制器，映射只有一份。
-- 前端登录态与接口封装在 `@platform/core` 的 `shared/auth.ts` 与 `hooks/use-auth.ts`，页面只拿 `onSuccess` / `onBack` / `onLogin` / `onRegister` 回调，不直接依赖路由。
+- 密码哈希用 Web Crypto 的 PBKDF2-SHA256（禁止 import `node:crypto`），存储格式为 `pbkdf2$<迭代次数>$<盐 hex>$<哈希 hex>`；session 表保存 token 与 7 天有效期，过期由 `GET /auth/me` 与登录态读取自然失效。
+- 业务错误统一抛 `AuthError`（`INVALID_INPUT` / `EMAIL_TAKEN` / `INVALID_CREDENTIALS` / `UNAUTHORIZED`），由 Hono 的 `app.onError` 在 HTTP 层映射为 400 / 409 / 401。
+- 前端登录态与接口封装在 `@platform/core` 的 `services/auth.ts`（`AuthService`）、`shared/auth.ts`（token 存储）与 `hooks/use-auth.ts`，页面只拿 `onSuccess` / `onBack` / `onLogin` / `onRegister` 回调，不直接依赖路由。
 
 ### GitHub Pages
 
 - 静态托管没有服务端重写：聚合入口 `/platform`、`/platform/admin` 依赖前端 UA 判断，具体路径靠目录下的 `index.html`（MPA）。
 - 构建时设置 `PAGES=1`（`.github/workflows/pages.yml` 的 job 级 `env`），入口的 remoteEntry 改为同源绝对路径（`/platform/pc/remoteEntry.js` 等）。
-- Pages 没有后端，也无法设置 COOP/COEP 响应头，WebContainer 起不来，因此站点只提供静态页面（接口不可用）；需要完整功能请用 `pnpm dev` / `pnpm preview` 或自建服务端。
+- Pages 没有后端，因此站点默认只提供静态页面（接口不可用）；构建时设置 `VITE_MOCK=1` 可让接口走前端 mock（数据存 IndexedDB，见下方「Mock 模式」）。
 - 工作流只有一个 `build` job：`pnpm install --frozen-lockfile` → `pnpm build`（`PAGES=1`）→ 组装 `site/`（各端 `dist` + `admin/index.html` 复用入口页 + `404.html` + `.nojekyll`）→ 校验 8 个必需文件 → `upload-pages-artifact`，再由 `deploy` job 用 `deploy-pages` 发布；push 到 `main` 或手动触发即可，并发组 `pages` 会取消旧任务。
-- 未设置 `VITE_LOCAL_SERVER` 时 Vite 插件不会输出容器产物，因此 Pages 站点里没有 `local-server.cjs`。
+- 未设置 `VITE_MOCK` 时页面不启用 mock，接口仍指向同源 `/platform/api`，因此 Pages 站点里的登录注册不可用。
+- Pages 不能设置 COOP / COEP，但 PGlite 用 IndexedDB 持久化，不依赖跨域隔离；当前工作流没有开启 `VITE_LOCAL_SERVER`，站点仍只提供静态页面。
 - 部署产物布局（仓库名为 `platform` 时站点根即 `/platform/`）：
 
 ```
@@ -181,22 +197,40 @@ site/                 # → /platform/
   404.html            # 未知路径回落到入口
 ```
 
-## 浏览器内本地服务（WebContainer）
+## Mock 模式（VITE_MOCK）
 
-设置 `VITE_LOCAL_SERVER=1` 后，页面用 `@webcontainer/api` 在浏览器里启动**真实的 Nest**，接口不再依赖 `apps/server`：
+设置 `VITE_MOCK=1` 后 `services/request.ts` 把 axios 的 adapter 换成 mock 路由表，接口不出网、调用方式与真实请求完全一致；可变数据（注册用户、会话）落在 IndexedDB，刷新与多标签共享：
 
 ```bash
-VITE_LOCAL_SERVER=1 pnpm dev         # 入口与四端一起启动，各页面自行启动容器
-VITE_LOCAL_SERVER=1 pnpm build       # 未开启时本地服务代码会被 tree-shake 掉
+VITE_MOCK=1 pnpm dev:pc    # 只起 PC 端，接口走 mock
+VITE_MOCK=1 pnpm build     # 产物同样走 mock，静态部署也能登录注册
 ```
 
-- 容器入口在 `apps/server/src/container`：`main.ts` 用 `NodeAdapter` 监听 3000 并挂载与线上一致的 `AuthController` / `AdminController`；`bridge-database.ts` 把 SQL 排队交给宿主，`bridge.controller.ts` 提供 `GET /api/internal/db/next`（长轮询）与 `POST /api/internal/db/results`（回填）。
-- 容器产物是单文件 CJS：`pnpm build:container` 先 `nest build`，再由 `apps/server/scripts/build-container.mjs` 把 `dist/container/main.js` 连同全部依赖打成 `apps/server/dist-container/server.cjs`（约 2.6 MB），容器内不需要安装依赖。`dev` / `dev:*` / `build` 已内置该步骤；dev 由中间件实时提供 `local-server.cjs`，构建时只有 `VITE_LOCAL_SERVER=1` 才会写进产物目录。
-- `packages/server` 的 barrel 不再导出 Node 驱动：容器产物只消费 `@platform/server` 根导出，`createNodeSqliteDatabase` 改为从 `@platform/server/node` 引入，避免把 `node:sqlite` 打进容器。
-- 宿主侧实现在 `packages/server/src/browser/start-local-server.ts`：取产物 → `WebContainer.boot({ coep: 'credentialless' })` → mount → `node server.cjs` → 等 `server-ready` → 探测 `/api/hello` 可达后写入 `window.__PLATFORM_API_BASE__`。`@platform/shared` 的 `getAPIBase()` 优先读该全局值，未启动时仍走同源 `/platform/api`。
-- 数据库仍只有宿主一份：容器里的 SQL 经长轮询交给页面专属 worker，再落到 OPFS（sqlite-wasm）。worker 用 Web Locks（`platform-local-db-lock`）选主，leader 独占数据库，其他标签页通过 BroadcastChannel 转发；容器不跑迁移，迁移由 leader 启动时执行。
-- 跨域隔离是硬前提：5 个 Vite 配置的 `server` / `preview` 都发送 `Cross-Origin-Opener-Policy: same-origin` + `Cross-Origin-Embedder-Policy: credentialless`，缺失时 `crossOriginIsolated` 为 false，本地服务直接放弃启动；无痕模式等 OPFS 不可用场景会退回内存数据库，数据不跨刷新保留。
-- 只有 Chromium 系浏览器可靠；第三方 Cookie 被拦截时 WebContainer 启动失败，StackBlitz 预览通道被网络或代理拦截时页面访问不到容器（日志打印 `容器内 Nest 已启动，但预览地址不可访问`），两种情况都会回退到同源 `/platform/api`。
+不设置时请求照旧打到同源 `/platform/api`（由 Vite 代理到 `localhost:3000`）。
+
+- mock 按业务域放在 `core/src/services/mocks/<domain>.ts`（配置后台在 `admin/core/src/services/mocks/`），每个文件导出一张「`方法 路径` → 处理函数」的路由表，由同目录 `mocks/index.ts` 汇总。
+- 处理函数收到 `{ data, params, headers }`，返回结构必须与 `services/types/` 的返回类型一致；未注册的接口直接抛「mock 模式未实现的接口」，不会静默走真实网络。
+- IndexedDB 封装在 `@platform/shared` 的 `mock-storage.ts`：库名 `platform-mock`，`users`（自增 id）与 `sessions`（token 主键）两个对象仓库，连接懒打开并缓存，打开失败时清空缓存以便重试。
+- IndexedDB 按 origin 隔离：dev 下各端端口不同（5100 / 5200 / 5210 / 5220 / 5230），mock 数据互不可见；同源部署（都挂在 `/platform/*` 下）时四端共享同一份数据。
+- 覆盖 `auth/register`、`auth/login`、`auth/me`、`auth/logout`、`hello`、`admin/stats`；校验与错误文案和真实接口一致（如「该邮箱已注册」「邮箱或密码错误」），`admin/stats` 的用户数取自 IndexedDB 实际注册数。
+- mock 只存 SHA-256(email + 密码) 摘要，仅用于本地演示，不替代服务端的 PBKDF2；会话 token 为 UUID、7 天有效，仍存 `localStorage`（`platform.auth.token`）并以 `Authorization: Bearer` 回传。
+- 未开启 mock 时 adapter 分支与 `mocks/` 目录会被 tree-shake，产物里不含 `platform-mock`。
+- 新增需要 mock 的接口时，在对应业务域的 `mocks/<domain>.ts` 里补一条路由，不要在 service 里写 mock 分支。
+
+## 浏览器内本地服务（VITE_LOCAL_SERVER）
+
+设置 `VITE_LOCAL_SERVER=1` 后 `services/request.ts` 把 adapter 换成浏览器内的 Hono 应用，接口与 Node 侧共用同一份实现（路由、usecase、Drizzle 仓储、迁移）：
+
+```bash
+VITE_LOCAL_SERVER=1 pnpm dev:pc    # 不依赖后端即可注册登录、刷新保持
+```
+
+- adapter 优先级：`VITE_MOCK=1` > `VITE_LOCAL_SERVER=1` > 同源 `/platform/api`。
+- Hono 应用跑在页面主线程（`packages/server/src/browser/client.ts` 里 `createServerApp` + `app.fetch`），数据库是 `idb://platform` 的 PGlite，刷新后数据仍在；Node 侧换成 `createNodePglite(dataDir)`，仓储与迁移完全共用。
+- 首次请求会建库并 `runMigrations`；初始化失败时清空缓存的 app，下次请求重新建库。
+- 多标签用 Web Locks 选主：抢到 `platform-local-server` 锁的标签页独占 PGlite，其余标签页通过 BroadcastChannel 把请求转发给 leader 并等待响应；转发超时（leader 已关闭）时清掉选主结果重新竞争，因此不要绕过 `requestLocalServer` 直接 new PGlite。
+- PGlite 用 IndexedDB 持久化，不需要 COOP / COEP，因此本地 dev / preview 与 GitHub Pages 都无需额外响应头。
+- 适配器用动态 `import('@platform/server/browser/client')`，未开启时整条链路（含 PGlite 的 wasm 与 data）不会进产物；开启时产物里才会出现 `pglite*.wasm` 等资源。
 
 ## 编码约定
 
@@ -206,7 +240,7 @@ VITE_LOCAL_SERVER=1 pnpm build       # 未开启时本地服务代码会被 tree
 - Less 只写组件局部样式；全局样式只放在 `apps/*/src/style.less`，类名前缀见下方「CSS 类名前缀」。
 - 纯 UI 动作（按钮、插槽内容）直接写在 JSX 中，不为此新增 schema 字段或无意义的中间组件。
 - 注释只在逻辑不自明时添加，使用中文。
-- 服务端构造函数注入的类必须保留值导入（依赖 `design:paramtypes` 元数据），只有纯类型才用 `import type`；`apps/server` 已关闭 `consistent-type-imports` 自动修复，避免被误改成 `import type`。
+- `packages/server` 里不得引入 `node:` 模块（`node/` 子目录除外）；浏览器侧入口（`browser/`）同样不能引用 Node API，保证同一份 Hono 应用两端都能跑。
 - 业务状态统一用 `@formvk/reactive` 的装饰器建模：`@observable accessor` 声明可写状态（必须带 `accessor`，普通字段装饰器只包初始值，基础类型不会响应）、`@computed` 派生只读值、`@action` 包裹写操作；模型实例放在各端 `core/src/models`，React 侧用 `@formvk/reactive-react` 的 `useObserver` 订阅，页面不各自维护 loading / data。
 
 ## CSS 类名前缀
@@ -241,7 +275,7 @@ pnpm build
 ```
 
 - 单元测试只测纯方法/纯函数，不为展示型组件补渲染测试。
-- 单测文件放在被测模块同级的 `__tests__` 目录，命名 `<模块>.test.ts`，如 `src/db/sqlite/__tests__/stats-repository.test.ts`；不放仓库根或单独的 `test/` 目录，也不进构建产物（`tsconfig.build.json` 已排除 `src/**/__tests__/**`）。
+- 单测文件放在被测模块同级的 `__tests__` 目录，命名 `<模块>.test.ts`，如 `src/db/pglite/__tests__/stats-repository.test.ts`；不放仓库根或单独的 `test/` 目录，也不进构建产物（`tsconfig.build.json` 已排除 `src/**/__tests__/**`）。
 - 配置端与移动端涉及同一能力时，保持与 PC 端逻辑一致。
 - 不要自动执行 `git commit` / `git push`，除非明确要求。
 

@@ -1,7 +1,8 @@
 import { useRequest } from '@platform/hooks'
-import { getAPIBase, requestJSON } from '@platform/shared'
 import type { Greeting } from '@platform/types'
 
+import { greetingService } from '../services'
+
 export function useGreeting() {
-  return useRequest<Greeting>(() => requestJSON<Greeting>(`${getAPIBase()}/hello`))
+  return useRequest<Greeting>(() => greetingService.get())
 }

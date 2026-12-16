@@ -13,14 +13,12 @@ catalog:
   '@nestjs/platform-node': ^12.6.3
   '@nestjs/schematics': ^12.0.16
   '@rollup/plugin-swc': ^0.4.1
-  '@sqlite.org/sqlite-wasm': ^3.54.1-build1
   '@swc/core': ^1.16.22
   '@swc/helpers': ^0.5.24
   '@types/node': ^24.19.4
   '@types/react': ^19.3.3
   '@types/react-dom': ^19.3.0
   '@vitejs/plugin-react': ^6.3.1
-  '@webcontainer/api': ^1.6.4
   '@formvk/antd': 1.1.0-beta.7
   '@formvk/antd-mobile': 0.2.0-beta.1
   '@formvk/core': 1.2.0-beta.19
@@ -34,6 +32,11 @@ catalog:
   '@formvk/validator': 1.2.0-beta.19
   antd: ^6.7.1
   antd-mobile: ^5.43.0
+  axios: ^1.7.0
+  hono: ^4.9.0
+  '@hono/node-server': ^1.14.0
+  '@electric-sql/pglite': ^0.6.3
+  tsx: ^4.20.0
   '@module-federation/vite': ^1.26.0
   drizzle-orm: ^0.45.4
   less: ^4.9.1
@@ -62,3 +65,5 @@ minimumReleaseAgeExclude:
 
 allowBuilds:
   '@swc/core': true
+  # tsx 依赖的 esbuild 需要执行安装脚本下载平台二进制
+  esbuild: true

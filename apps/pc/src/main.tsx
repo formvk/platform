@@ -1,4 +1,3 @@
-import { startLocalServer } from '@platform/server/browser/start-local-server'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 
@@ -6,12 +5,7 @@ import App from './App'
 
 import './style.less'
 
-async function bootstrap() {
-  // 只有显式开启时才在浏览器里用 WebContainer 启动 Nest
-  if (import.meta.env.VITE_LOCAL_SERVER === '1') {
-    await startLocalServer()
-  }
-
+function bootstrap() {
   const container = document.getElementById('root')
 
   if (!container) {
@@ -25,4 +19,4 @@ async function bootstrap() {
   )
 }
 
-void bootstrap()
+bootstrap()

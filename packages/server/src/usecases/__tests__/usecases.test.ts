@@ -9,7 +9,7 @@ test('createGetGreeting 使用注入的时钟生成时间', () => {
   })
 
   expect(getGreeting()).toEqual({
-    message: 'Hello from NestJS',
+    message: 'Hello from Hono',
     time: '2026-01-01T00:00:00.000Z',
   })
 })

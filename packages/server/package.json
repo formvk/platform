@@ -2,6 +2,7 @@
   "name": "@platform/server",
   "version": "0.0.0",
   "private": true,
+  "sideEffects": false,
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -11,11 +12,11 @@
       "import": "./dist/index.js"
     },
     "./node": {
-      "types": "./dist/node/sqlite-database.d.ts",
-      "require": "./dist/node/sqlite-database.js",
-      "import": "./dist/node/sqlite-database.js"
+      "types": "./dist/node/pglite-database.d.ts",
+      "require": "./dist/node/pglite-database.js",
+      "import": "./dist/node/pglite-database.js"
     },
-    "./browser/start-local-server": "./src/browser/start-local-server.ts",
+    "./browser/client": "./src/browser/client.ts",
     "./browser/vite": "./src/browser/vite.mts"
   },
   "scripts": {
@@ -24,9 +25,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@electric-sql/pglite": "catalog:",
     "@platform/types": "workspace:*",
-    "@sqlite.org/sqlite-wasm": "catalog:",
-    "@webcontainer/api": "catalog:",
-    "drizzle-orm": "catalog:"
+    "drizzle-orm": "catalog:",
+    "hono": "catalog:"
   }
 }
