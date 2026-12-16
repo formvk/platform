@@ -13,12 +13,13 @@ catalog:
   '@nestjs/platform-node': ^12.6.3
   '@nestjs/schematics': ^12.0.16
   '@rollup/plugin-swc': ^0.4.1
-  '@swc/core': ^1.16.22
+  '@swc/core': ^1.16.31
   '@swc/helpers': ^0.5.24
-  '@types/node': ^24.19.4
-  '@types/react': ^19.3.3
+  '@types/node': ^24.19.5
+  '@types/react': ^19.3.4
   '@types/react-dom': ^19.3.0
   '@vitejs/plugin-react': ^6.3.1
+  '@vitest/coverage-v8': ^5.1.2
   '@formvk/antd': 1.1.0-beta.7
   '@formvk/antd-mobile': 0.2.0-beta.1
   '@formvk/core': 1.2.0-beta.19
@@ -30,13 +31,13 @@ catalog:
   '@formvk/schema': 1.2.0-beta.19
   '@formvk/shared': 1.2.0-beta.19
   '@formvk/validator': 1.2.0-beta.19
-  antd: ^6.7.1
+  antd: ^6.7.4
   antd-mobile: ^5.43.0
-  axios: ^1.7.0
-  hono: ^4.9.0
-  '@hono/node-server': ^1.14.0
+  axios: ^1.22.0
+  hono: ^4.13.27
+  '@hono/node-server': ^1.19.20
   '@electric-sql/pglite': ^0.6.3
-  tsx: ^4.20.0
+  tsx: ^4.23.16
   '@module-federation/vite': ^1.26.0
   '@proj-airi/drizzle-orm-browser-migrator': ^0.1.6
   '@proj-airi/unplugin-drizzle-orm-migrations': ^0.1.6

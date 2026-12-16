@@ -21,6 +21,7 @@
     "fmt:check": "vp fmt --check",
     "check": "pnpm --filter @platform/server build && vp check && pnpm lint:css",
     "test": "vp test run",
+    "test:coverage": "vp test run --coverage",
     "prepare": "vp config"
   },
   "devDependencies": {
@@ -31,6 +32,7 @@
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
     "less": "catalog:",
     "postcss-less": "catalog:",
     "stylelint": "catalog:",

@@ -158,6 +158,7 @@ pnpm dev:admin-mobile # http://localhost:5230/platform/admin/m/
 pnpm check           # 格式化 + Lint + 类型检查 + 样式检查
 pnpm lint:css        # stylelint 校验 Less 类名前缀
 pnpm test            # vp test run
+pnpm test:coverage   # 覆盖率（@vitest/coverage-v8，产物在 coverage/）
 pnpm typecheck       # 递归执行各包 tsc --noEmit
 pnpm build           # 构建入口与四个前端
 ```
