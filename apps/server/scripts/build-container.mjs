@@ -23,7 +23,7 @@ await build({
     target: 'node20',
     minify: false,
     reportCompressedSize: false,
-    rollupOptions: {
+    rolldownOptions: {
       // 容器运行在 Node 上，Node 内置模块保持外部依赖，常见 API 由 WebContainer 提供
       external: [/^node:/],
       output: {
