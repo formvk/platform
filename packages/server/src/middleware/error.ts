@@ -1,0 +1,22 @@
+import type { ErrorHandler } from 'hono'
+
+import type { AppErrorCode } from '../shared/errors'
+import { AppError } from '../shared/errors'
+
+/** 业务错误码到 HTTP 状态码的映射，Node 与浏览器共用这一份 */
+const STATUS: Record<AppErrorCode, 400 | 401 | 404 | 409> = {
+  INVALID_INPUT: 400,
+  UNAUTHORIZED: 401,
+  NOT_FOUND: 404,
+  CONFLICT: 409,
+}
+
+/** 全局错误处理：业务错误按码返回，其余记录日志并统一 500 */
+export const errorHandler: ErrorHandler = (error, context) => {
+  if (error instanceof AppError) {
+    return context.json({ message: error.message }, STATUS[error.code])
+  }
+
+  console.error('[server] 未处理异常', error)
+  return context.json({ message: '服务器内部错误' }, 500)
+}

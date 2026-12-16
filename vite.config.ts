@@ -15,7 +15,7 @@ export default defineConfig({
     arrowParens: 'avoid',
     sortImports: true,
     sortPackageJson: true,
-    ignorePatterns: ['**/dist/**', '**/node_modules/**'],
+    ignorePatterns: ['**/dist/**', '**/node_modules/**', 'packages/server/src/db/migrations/meta/**'],
   },
   lint: {
     plugins: ['eslint', 'typescript', 'import', 'react'],

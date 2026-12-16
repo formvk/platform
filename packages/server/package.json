@@ -12,22 +12,29 @@
       "import": "./dist/index.js"
     },
     "./node": {
-      "types": "./dist/node/pglite-database.d.ts",
-      "require": "./dist/node/pglite-database.js",
-      "import": "./dist/node/pglite-database.js"
+      "types": "./dist/node/migrations.d.ts",
+      "require": "./dist/node/migrations.js",
+      "import": "./dist/node/migrations.js"
     },
     "./browser/client": "./src/browser/client.ts",
     "./browser/vite": "./src/browser/vite.mts"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "node scripts/clean-dist.mjs && tsc -p tsconfig.build.json && node scripts/copy-migrations.mjs",
     "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "db:generate": "drizzle-kit generate"
   },
   "dependencies": {
     "@electric-sql/pglite": "catalog:",
     "@platform/types": "workspace:*",
+    "@proj-airi/drizzle-orm-browser-migrator": "catalog:",
     "drizzle-orm": "catalog:",
-    "hono": "catalog:"
+    "hono": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@proj-airi/unplugin-drizzle-orm-migrations": "catalog:",
+    "drizzle-kit": "catalog:"
   }
 }

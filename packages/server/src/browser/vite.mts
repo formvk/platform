@@ -1,5 +1,7 @@
 import { createRequire } from 'node:module'
+import { fileURLToPath } from 'node:url'
 
+import DrizzleORMMigrations from '@proj-airi/unplugin-drizzle-orm-migrations/vite'
 import type { Plugin } from 'vite'
 import { withFilter } from 'vite-plus'
 
@@ -22,4 +24,15 @@ export function decoratorPlugin(): Plugin {
     }) as Plugin,
     { transform: { code: /^\s*@[\w$.]+/m, id: /\.[cm]?[jt]sx?$/ } }
   )
+}
+
+/** packages/server 下 drizzle-kit 的配置目录，插件据此找到迁移 SQL */
+const SERVER_ROOT = fileURLToPath(new URL('../..', import.meta.url))
+
+/**
+ * 把 drizzle-kit 生成的迁移 SQL 内联成虚拟模块 `virtual:drizzle-migrations.sql`，
+ * 供浏览器运行时在 PGlite（IndexedDB）上执行同一套迁移。
+ */
+export function drizzleMigrationsPlugin(): Plugin {
+  return DrizzleORMMigrations({ root: SERVER_ROOT })
 }

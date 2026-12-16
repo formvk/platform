@@ -1,12 +1,12 @@
-import { PGlite } from '@electric-sql/pglite'
+/// <reference types="@proj-airi/unplugin-drizzle-orm-migrations/types" />
+import { migrate } from '@proj-airi/drizzle-orm-browser-migrator/pglite'
 import type { Hono } from 'hono'
+import migrations from 'virtual:drizzle-migrations.sql'
 
-import { runMigrations } from '../db/migrations'
-import { pgliteMigrations } from '../db/pglite/migrations'
-import { createServerApp } from '../http/app'
+import { createServerApp } from '../app'
+import { getDb } from '../db'
+import type { AuthEnv } from '../middleware/auth'
 
-/** 浏览器侧数据目录：PGlite 存在 IndexedDB 里，不需要跨域隔离响应头 */
-const DATABASE_DIR = 'idb://platform'
 /** 同 origin 只允许一个标签页持有数据库，用 Web Locks 选主 */
 const LOCK_NAME = 'platform-local-server'
 /** 非 leader 标签页把请求经 BroadcastChannel 转给 leader */
@@ -43,7 +43,7 @@ interface ForwardResponseMessage {
 
 type LocalServerMessage = ForwardRequestMessage | ForwardResponseMessage
 
-let appPromise: Promise<Hono> | null = null
+let appPromise: Promise<Hono<AuthEnv>> | null = null
 let role: 'pending' | 'leader' | 'follower' = 'pending'
 let election: Promise<void> | null = null
 
@@ -131,7 +131,7 @@ function resetRole(): void {
   election = null
 }
 
-function ensureApp(): Promise<Hono> {
+function ensureApp(): Promise<Hono<AuthEnv>> {
   appPromise ??= createApp().catch((error: unknown) => {
     appPromise = null
     throw error
@@ -140,12 +140,14 @@ function ensureApp(): Promise<Hono> {
   return appPromise
 }
 
-async function createApp(): Promise<Hono> {
-  const client = new PGlite(DATABASE_DIR)
+/** leader 首次请求时建库、跑迁移并装配 Hono */
+async function createApp(): Promise<Hono<AuthEnv>> {
+  const db = getDb()
 
-  await client.waitReady
-  await runMigrations(client, pgliteMigrations)
-  return createServerApp({ client })
+  await db.$client.waitReady
+  await migrate(db, migrations)
+
+  return createServerApp()
 }
 
 async function execute(url: string, init: LocalServerRequestInit): Promise<LocalServerResponse> {

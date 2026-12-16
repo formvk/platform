@@ -1,5 +1,5 @@
 import { federation } from '@module-federation/vite'
-import { decoratorPlugin } from '@platform/server/browser/vite'
+import { decoratorPlugin, drizzleMigrationsPlugin } from '@platform/server/browser/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig, lazyPlugins } from 'vite-plus'
 
@@ -21,6 +21,7 @@ export default defineConfig({
   plugins: lazyPlugins(() => [
     react(),
     decoratorPlugin(),
+    drizzleMigrationsPlugin(),
     federation({
       name: 'admin',
       filename: 'remoteEntry.js',

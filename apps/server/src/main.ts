@@ -1,19 +1,15 @@
-import { join } from 'node:path'
-
 import { serve } from '@hono/node-server'
-import { createServerApp, pgliteMigrations, runMigrations } from '@platform/server'
-import { createNodePglite } from '@platform/server/node'
+import { createServerApp } from '@platform/server'
+import { migrateNodeDatabase } from '@platform/server/node'
 
 /**
- * Node 运行时入口：PGlite 的数据目录固定在 apps/server/data 下，
- * 同一个 Hono 应用在浏览器里由 PGlite（IndexedDB）驱动，业务代码完全共用。
+ * Node 运行时入口：先执行与浏览器共用的迁移，再启动 Hono。
+ * 数据目录由 PGLITE_DATA_DIR 决定，默认为 cwd 下的 pgdata。
  */
 async function bootstrap() {
-  const client = createNodePglite(join(process.cwd(), 'data', 'platform'))
-  await client.waitReady
-  await runMigrations(client, pgliteMigrations)
+  await migrateNodeDatabase()
 
-  const app = createServerApp({ client })
+  const app = createServerApp()
   const port = Number(process.env.PORT ?? 3000)
 
   serve({ fetch: app.fetch, port }, info => {

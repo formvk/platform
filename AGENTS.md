@@ -23,7 +23,7 @@ packages/
   admin/core/     配置后台模型、services 与 hooks
   admin/pc/       配置后台 PC 端容器、组件与表单/图表实现
   admin/mobile/   配置后台移动端容器、组件与表单/图表实现
-  server/         服务端核心逻辑（Hono 应用、usecases、ports、db 迁移与仓储、Node / 浏览器驱动）
+  server/         服务端核心逻辑（Hono 应用、垂直切片 modules、Drizzle + PGlite、迁移、Node / 浏览器驱动）
 ```
 
 依赖方向：
@@ -36,8 +36,41 @@ core / admin-core → @platform/server/browser/client（VITE_LOCAL_SERVER 时才
 portal → 运行时通过模块联邦加载 apps/* 暴露的 ./App（不依赖 apps/* 的编译期产物）
 ```
 
-- Hono 应用、业务用例（usecases）与端口（ports）统一放 `packages/server`，不得依赖 Nest 或 Node API；`apps/server` 只负责用 `@hono/node-server` 启动；服务端可依赖 `@platform/types`，前后端包之间不得互相引用。
+- Hono 应用与业务统一放 `packages/server`，按垂直切片组织在 `modules/<domain>/`，不得依赖 Nest 或 Node API；`apps/server` 只负责用 `@hono/node-server` 启动；服务端可依赖 `@platform/types`，前后端包之间不得互相引用。
 - 页面与 UI 放 `packages/{pc,mobile,admin/pc,admin/mobile}`，数据与 hooks 放 `core` / `admin/core`，跨端通用能力下沉到 `shared` / `hooks` / `components`，跨端类型放 `types`。
+
+## 服务端包目录结构
+
+`packages/server` 与服务端 HTTP / 业务 / 数据分层一一对应，依赖方向严格单向：
+
+```
+src/
+  app.ts                  装配 Hono：挂 middleware 与各模块路由，返回 createServerApp()
+  index.ts                对外 barrel（apps/server 只从这里取 createServerApp）
+  db/
+    index.ts              ⭐ 唯一 new PGlite / drizzle() 的地方，getDb() 缓存单例，导出 Db
+    schema.ts             schema barrel（汇总各模块的 *.schema.ts）
+    migrations/           drizzle-kit 生成的 SQL（一套迁移，Node 与浏览器共用）
+  middleware/
+    auth.ts               requireAuth：校验 bearer token 并把用户写进上下文（AuthEnv）
+    error.ts              app.onError：AppError 按码映射状态码，其余统一 500
+  modules/<domain>/
+    <domain>.routes.ts    只做声明式路由绑定
+    <domain>.handler.ts   HTTP 适配层：解析请求（zod dto）→ 调 service → 包装响应
+    <domain>.service.ts   纯业务逻辑，只依赖 repository 接口与 lib/ 工具
+    <domain>.repository.ts 唯一接触 Drizzle 查询的地方
+    <domain>.schema.ts    pg-core 表定义，只做表定义
+    <domain>.dto.ts       zod 入参校验与归一
+  shared/                 errors.ts（AppError）、http.ts（bearer token 解析）
+  lib/                    clock.ts、password.ts、token.ts、env.ts（dataDir 决策）
+  node/                   Node 专用实现（migrations.ts：drizzle-orm/pglite/migrator）
+  browser/                client.ts（Web Locks 选主 + Hono）、vite.mts（构建期插件）
+```
+
+- 依赖方向固定为 `routes → handler → service → repository → db`；`routes` 不写业务逻辑，`service` 不 import `hono` / `drizzle-orm`，`*.schema.ts` 不 import `db/index.ts` 或其他模块。
+- 只有 `db/index.ts` 可以 import `@electric-sql/pglite` 与 `drizzle-orm/pglite`；`db` 层感知 SQL，其余层只看到记录结构。
+- 请求校验用 zod（`*.dto.ts`），错误统一抛 `shared/errors.ts` 的 `AppError`，由 `middleware/error.ts` 映射成 400 / 401 / 404 / 409。
+- 新增业务模块：复制 `modules/auth/` 结构，在 `db/schema.ts` 补 schema 导出、在 `app.ts` 挂载路由，然后跑一次迁移生成。
 
 ## 前端包目录结构
 
@@ -106,7 +139,7 @@ React 19、React Router 8（`react-router`）、antd 6（PC 与配置后台）�
 - 统一使用 `vp`：`vp dev` / `vp build` / `vp check` / `vp lint` / `vp fmt` / `vp test`。不要新增独立的 vite / vitest / eslint / prettier 配置文件。
 - 测试统一从 `vite-plus/test` 引入 `expect` / `test`，不要额外声明 vitest 依赖。
 - 依赖版本统一写在 `pnpm-workspace.yaml` 的 catalog，包内用 `catalog:`；typescript、vite、vite-plus、less、@types/* 等公共构建与类型依赖只放根目录 `devDependencies`。
-- 所有内部包命名为 `@platform/*` 且 `private: true`，`exports` 直指 `src/index.ts`，源码直连、无预构建步骤；跨包引用一律使用包名，不要配置路径别名或写相对路径。唯一例外是 `@platform/server`：Node 运行时不能直接执行 TS，主入口由 `tsc` 编译到 `dist`（`exports` 指向 `dist/index.js` 与 `dist/index.d.ts`），`./browser/client` 与 `./browser/vite` 仍直指源码，供前端构建读取。
+- 所有内部包命名为 `@platform/*` 且 `private: true`，`exports` 直指 `src/index.ts`，源码直连、无预构建步骤；跨包引用一律使用包名，不要配置路径别名或写相对路径。唯一例外是 `@platform/server`：Node 运行时不能直接执行 TS，主入口由 `tsc` 编译到 `dist`（`exports` 指向 `dist/index.js` 与 `dist/index.d.ts`，`./node` 指向 `dist/node/migrations.js`），`./browser/client` 与 `./browser/vite` 仍直指源码，供前端构建读取。
 - Vite 内置转换只支持 legacy 装饰器，标准（TC39）装饰器会被原样保留、浏览器直接语法报错，因此 `decoratorPlugin()`（`@platform/server/browser/vite`）先用 TypeScript 把含装饰器的文件降级成 `__esDecorate` 辅助函数。5 个应用配置与根 `vite.config.ts` 都已接入，新增可构建入口时不要漏掉。
 - 四个 app 的 `vite.config.ts` 需要把 `@electric-sql/pglite` 加进 `optimizeDeps.exclude`：它的 wasm / data 用 `new URL(..., import.meta.url)` 定位，被预打包后相对路径会失效。
 
@@ -219,18 +252,26 @@ VITE_MOCK=1 pnpm build     # 产物同样走 mock，静态部署也能登录注�
 
 ## 浏览器内本地服务（VITE_LOCAL_SERVER）
 
-设置 `VITE_LOCAL_SERVER=1` 后 `services/request.ts` 把 adapter 换成浏览器内的 Hono 应用，接口与 Node 侧共用同一份实现（路由、usecase、Drizzle 仓储、迁移）：
+设置 `VITE_LOCAL_SERVER=1` 后 `services/request.ts` 把 adapter 换成浏览器内的 Hono 应用，接口与 Node 侧共用同一份实现（路由、service、Drizzle 仓储、迁移）：
 
 ```bash
 VITE_LOCAL_SERVER=1 pnpm dev:pc    # 不依赖后端即可注册登录、刷新保持
 ```
 
 - adapter 优先级：`VITE_MOCK=1` > `VITE_LOCAL_SERVER=1` > 同源 `/platform/api`。
-- Hono 应用跑在页面主线程（`packages/server/src/browser/client.ts` 里 `createServerApp` + `app.fetch`），数据库是 `idb://platform` 的 PGlite，刷新后数据仍在；Node 侧换成 `createNodePglite(dataDir)`，仓储与迁移完全共用。
-- 首次请求会建库并 `runMigrations`；初始化失败时清空缓存的 app，下次请求重新建库。
+- Hono 应用跑在页面主线程（`packages/server/src/browser/client.ts` 里 `createServerApp` + `app.fetch`），数据库由 `db/index.ts` 的 `getDb()` 按运行时选 dataDir：浏览器是 `idb://pglite-database` 的 PGlite，Node 是 `PGLITE_DATA_DIR`（默认 `./pgdata`），schema、仓储与迁移完全共用。
+- 首次请求会 `getDb()` 建库并用 `@proj-airi/drizzle-orm-browser-migrator/pglite` 的 `migrate()` 跑迁移；迁移 SQL 由 `@proj-airi/unplugin-drizzle-orm-migrations` 在构建期内联成虚拟模块 `virtual:drizzle-migrations.sql`，因此四个 app 的 `vite.config.ts` 都要注册 `drizzleMigrationsPlugin()`；初始化失败时清空缓存的 app，下次请求重新建库。
 - 多标签用 Web Locks 选主：抢到 `platform-local-server` 锁的标签页独占 PGlite，其余标签页通过 BroadcastChannel 把请求转发给 leader 并等待响应；转发超时（leader 已关闭）时清掉选主结果重新竞争，因此不要绕过 `requestLocalServer` 直接 new PGlite。
 - PGlite 用 IndexedDB 持久化，不需要 COOP / COEP，因此本地 dev / preview 与 GitHub Pages 都无需额外响应头。
 - 适配器用动态 `import('@platform/server/browser/client')`，未开启时整条链路（含 PGlite 的 wasm 与 data）不会进产物；开启时产物里才会出现 `pglite*.wasm` 等资源。
+
+## 数据库与迁移
+
+- 只有一套迁移：`packages/server/src/db/migrations/`，由 drizzle-kit 按 `packages/server/drizzle.config.ts`（`dialect: 'postgresql'`、`driver: 'pglite'`）生成，Node 与浏览器执行同一组 SQL。
+- 改了 `modules/*/*.schema.ts` 后跑 `pnpm --filter @platform/server db:generate` 生成新迁移；迁移里的种子数据（如 `app_stats`）手工补在该文件的 `--> statement-breakpoint` 之后。
+- Node 侧在 `apps/server/src/main.ts` 里先 `migrateNodeDatabase()`（`node/migrations.ts`，用 `drizzle-orm/pglite/migrator` 读目录）再启动 Hono；`packages/server` 构建时会把 `src/db/migrations` 复制到 `dist/db/migrations`，watch 未复制时回退读源码目录。
+- 浏览器侧迁移走虚拟模块，不要在 `browser/` 里读文件系统；`client.ts` 顶部的 `/// <reference types="@proj-airi/unplugin-drizzle-orm-migrations/types" />` 保证消费端（apps / core）的 tsc 能识别该虚拟模块。
+- 数据目录：Node 为 `PGLITE_DATA_DIR` 或 cwd 下的 `pgdata`（已 gitignore），浏览器为 IndexedDB 库 `pglite-database`；换 schema 方言或清库时直接删目录 / 清 IndexedDB。
 
 ## 编码约定
 
@@ -275,7 +316,7 @@ pnpm build
 ```
 
 - 单元测试只测纯方法/纯函数，不为展示型组件补渲染测试。
-- 单测文件放在被测模块同级的 `__tests__` 目录，命名 `<模块>.test.ts`，如 `src/db/pglite/__tests__/stats-repository.test.ts`；不放仓库根或单独的 `test/` 目录，也不进构建产物（`tsconfig.build.json` 已排除 `src/**/__tests__/**`）。
+- 单测文件放在被测模块同级的 `__tests__` 目录，命名 `<模块>.test.ts`，如 `src/modules/auth/__tests__/auth.service.test.ts`；不放仓库根或单独的 `test/` 目录，也不进构建产物（`tsconfig.build.json` 已排除 `src/**/__tests__/**`）。
 - 配置端与移动端涉及同一能力时，保持与 PC 端逻辑一致。
 - 不要自动执行 `git commit` / `git push`，除非明确要求。
 

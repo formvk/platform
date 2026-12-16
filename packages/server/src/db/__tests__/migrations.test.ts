@@ -1,38 +1,33 @@
-import { PGlite } from '@electric-sql/pglite'
+import { join } from 'node:path'
+
+import { sql } from 'drizzle-orm'
+import { migrate } from 'drizzle-orm/pglite/migrator'
 import { expect, test } from 'vite-plus/test'
 
-import { runMigrations } from '../migrations'
-import { pgliteMigrations } from '../pglite/migrations'
+import { createDb } from '../index'
 
-test('迁移按 schema_migrations 记录版本且可重复执行', async () => {
-  const client = new PGlite()
+/** 迁移 SQL 由 drizzle-kit 生成，Node 与浏览器共用同一组文件 */
+const MIGRATIONS_FOLDER = join(import.meta.dirname, '..', 'migrations')
 
-  await runMigrations(client, pgliteMigrations)
-  await runMigrations(client, pgliteMigrations)
+test('迁移可重复执行，并种入概览数据', async () => {
+  const db = createDb()
 
-  const { rows } = await client.query('SELECT version FROM schema_migrations ORDER BY version')
+  await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER })
+  await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER })
 
-  expect(rows).toEqual([{ version: 1 }, { version: 2 }])
+  const result = await db.execute(sql`SELECT users, forms, submissions FROM app_stats WHERE id = 1`)
+
+  expect(result.rows).toEqual([{ users: 128, forms: 36, submissions: 12048 }])
 })
 
-test('transaction 提交后生效，异常时回滚', async () => {
-  const client = new PGlite()
-  await runMigrations(client, pgliteMigrations)
-
-  await client.transaction(async tx => {
-    await tx.query('UPDATE app_stats SET users = 0 WHERE id = 1')
-  })
-  await expect(client.query('SELECT users FROM app_stats WHERE id = 1')).resolves.toMatchObject({
-    rows: [{ users: 0 }],
-  })
+test('sessions 的 user_id 外键约束生效', async () => {
+  const db = createDb()
+  await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER })
 
   await expect(
-    client.transaction(async tx => {
-      await tx.query('UPDATE app_stats SET users = 999 WHERE id = 1')
-      throw new Error('回滚')
-    })
-  ).rejects.toThrow('回滚')
-
-  const { rows } = await client.query('SELECT users FROM app_stats WHERE id = 1')
-  expect(rows).toEqual([{ users: 0 }])
+    db.execute(sql`
+      INSERT INTO sessions (token, user_id, created_at, expires_at)
+      VALUES ('token', 999, '2026-01-01T00:00:00.000Z', '2026-01-08T00:00:00.000Z')
+    `)
+  ).rejects.toThrow()
 })
