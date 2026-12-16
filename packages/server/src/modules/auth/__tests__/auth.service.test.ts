@@ -1,5 +1,3 @@
-import { expect, test } from 'vite-plus/test'
-
 import type { AuthRepository, SessionRecord, UserRecord } from '../auth.repository'
 import { createAuthService } from '../auth.service'
 

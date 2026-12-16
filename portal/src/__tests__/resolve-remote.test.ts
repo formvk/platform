@@ -1,5 +1,3 @@
-import { expect, test } from 'vite-plus/test'
-
 import { resolveRemote } from '../resolve-remote'
 
 test('具体端路径按段边界命中', () => {

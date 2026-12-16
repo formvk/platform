@@ -1,5 +1,3 @@
-import { expect, test } from 'vite-plus/test'
-
 import { buildQuery, joinURL, resolveRouterBase } from '../src/index.ts'
 
 test('joinURL 拼接 base 与 path', () => {

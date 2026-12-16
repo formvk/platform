@@ -3,7 +3,6 @@ import { join } from 'node:path'
 import type { AuthSession } from '@platform/types'
 import { migrate } from 'drizzle-orm/pglite/migrator'
 import type { Hono } from 'hono'
-import { beforeAll, expect, test } from 'vite-plus/test'
 
 import { createServerApp } from '../app'
 import { createDb, setDb } from '../db'

@@ -1,5 +1,4 @@
 import { autorun } from '@formvk/reactive'
-import { expect, test } from 'vite-plus/test'
 
 import { AuthModel } from '../auth'
 

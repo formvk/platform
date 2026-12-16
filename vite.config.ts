@@ -58,6 +58,8 @@ export default defineConfig({
     '*.{json,jsonc,md,mdx,css,scss,html,yml,yaml}': ['vp fmt'],
   },
   test: {
+    // 测试用全局 API（expect / test 等），单测文件不需要逐个 import
+    globals: true,
     exclude: ['**/node_modules/**', '**/dist/**'],
   },
 })

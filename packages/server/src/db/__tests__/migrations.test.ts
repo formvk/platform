@@ -2,7 +2,6 @@ import { join } from 'node:path'
 
 import { sql } from 'drizzle-orm'
 import { migrate } from 'drizzle-orm/pglite/migrator'
-import { expect, test } from 'vite-plus/test'
 
 import { createDb } from '../index'
 

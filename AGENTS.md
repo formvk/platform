@@ -137,7 +137,7 @@ services/
 React 19、React Router 8（`react-router`）、antd 6（PC 与配置后台）、antd-mobile 5（移动端）、axios（数据层请求）、Hono 4 + `@hono/node-server`、Drizzle ORM（`drizzle-orm/pglite`）、PGlite（浏览器 IndexedDB / Node 文件目录）、Less、Vite+（`vp` CLI）。
 
 - 统一使用 `vp`：`vp dev` / `vp build` / `vp check` / `vp lint` / `vp fmt` / `vp test`。不要新增独立的 vite / vitest / eslint / prettier 配置文件。
-- 测试统一从 `vite-plus/test` 引入 `expect` / `test`，不要额外声明 vitest 依赖。
+- 测试使用全局 API：根 `vite.config.ts` 已开启 `test.globals`，单测里直接写 `test` / `expect` / `beforeAll`，不要 `import` 它们；类型来自各包 `tsconfig.json` 的 `types` 数组里的 `vite-plus/test/globals`（新增含测试的包时记得补上），不要额外声明 vitest 依赖。
 - 依赖版本统一写在 `pnpm-workspace.yaml` 的 catalog，包内用 `catalog:`；typescript、vite、vite-plus、less、@types/* 等公共构建与类型依赖只放根目录 `devDependencies`。
 - 所有内部包命名为 `@platform/*` 且 `private: true`，`exports` 直指 `src/index.ts`，源码直连、无预构建步骤；跨包引用一律使用包名，不要配置路径别名或写相对路径。唯一例外是 `@platform/server`：Node 运行时不能直接执行 TS，主入口由 `tsc` 编译到 `dist`（`exports` 指向 `dist/index.js` 与 `dist/index.d.ts`，`./node` 指向 `dist/node/migrations.js`），`./browser/client` 与 `./browser/vite` 仍直指源码，供前端构建读取。
 - Vite 内置转换只支持 legacy 装饰器，标准（TC39）装饰器会被原样保留、浏览器直接语法报错，因此 `decoratorPlugin()`（`@platform/server/browser/vite`）先用 TypeScript 把含装饰器的文件降级成 `__esDecorate` 辅助函数。5 个应用配置与根 `vite.config.ts` 都已接入，新增可构建入口时不要漏掉。

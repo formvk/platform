@@ -2,7 +2,7 @@
   "extends": "../../tsconfig.json",
   "compilerOptions": {
     "lib": ["ES2023", "DOM", "DOM.Iterable", "WebWorker"],
-    "types": ["node", "vite/client", "@proj-airi/unplugin-drizzle-orm-migrations/types"]
+    "types": ["node", "vite/client", "@proj-airi/unplugin-drizzle-orm-migrations/types", "vite-plus/test/globals"]
   },
   "include": ["src"]
 }

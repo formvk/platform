@@ -1,5 +1,3 @@
-import { expect, test } from 'vite-plus/test'
-
 import { loginDto, registerDto } from '../auth.dto'
 
 test('register 归一邮箱：去空格并转小写', () => {

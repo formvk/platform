@@ -1,5 +1,3 @@
-import { expect, test } from 'vite-plus/test'
-
 import { hashPassword, verifyPassword } from '../password'
 
 test('哈希结果符合存储格式，且可用原密码校验', async () => {
