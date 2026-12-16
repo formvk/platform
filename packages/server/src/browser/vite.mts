@@ -1,7 +1,9 @@
 import { existsSync, readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 
 import { loadEnv, type Plugin } from 'vite'
+import { withFilter } from 'vite-plus'
 
 /** 容器产物相对仓库根的位置，由 pnpm build:container 产出 */
 const CONTAINER_BUNDLE = 'apps/server/dist-container/server.cjs'
@@ -85,4 +87,25 @@ function resolveContainerBundle(root: string): string {
   }
 
   return join(resolve(root), CONTAINER_BUNDLE)
+}
+
+/** `@rollup/plugin-swc` 的类型入口指向自身 TS 源码，这里只声明用到的签名，避免把 rollup 类型带进 tsc */
+type SwcPluginFactory = (options: { swc: Record<string, unknown> }) => unknown
+
+/** rolldown/oxc 不会降级 accessor 与标准（TC39）装饰器，含装饰器的文件先用 swc 转换 */
+export function decoratorPlugin(): Plugin {
+  const swc = createRequire(import.meta.url)('@rollup/plugin-swc') as SwcPluginFactory
+
+  return withFilter(
+    swc({
+      swc: {
+        jsc: {
+          parser: { syntax: 'typescript', decorators: true },
+          transform: { decoratorVersion: '2023-11' },
+          externalHelpers: true,
+        },
+      },
+    }) as Plugin,
+    { transform: { code: /^\s*@[\w$.]+/m, id: /\.[cm]?[jt]sx?$/ } }
+  )
 }

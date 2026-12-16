@@ -17,9 +17,13 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@formvk/react": "catalog:",
+    "@formvk/reactive": "catalog:",
+    "@formvk/reactive-react": "catalog:",
     "@platform/hooks": "workspace:*",
     "@platform/shared": "workspace:*",
     "@platform/types": "workspace:*",
+    "@swc/helpers": "catalog:",
     "react": "catalog:"
   }
 }

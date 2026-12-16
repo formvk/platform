@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@platform/components": "workspace:*",
+    "@platform/core": "workspace:*",
     "@platform/mobile": "workspace:*",
     "@platform/server": "workspace:*",
     "@platform/shared": "workspace:*",

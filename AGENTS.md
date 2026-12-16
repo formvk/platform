@@ -62,6 +62,27 @@ src/
 
 - 依赖方向固定为 `containers → forms / charts / components`，`components` 不得反向依赖 `containers`、`forms`、`charts`。
 - 每个目录的 `index.ts` 既是占位（无内容时写 `export {}`）也是 barrel：`forms/index.ts` 导出 `components` / `hooks` / `shared`，包根 `src/index.ts` 导出 `charts` / `components` / `containers` / `forms` / `hocs` / `hooks` / `shared` / `types`，不使用 `.gitkeep` 之类的占位文件。
+- `containers` 下按业务组件分目录，聚合容器与业务子组件分离：
+
+```
+containers/
+  <container>/
+    <Container>.tsx   业务组件聚合容器，只做布局、状态取用与事件透传
+    index.tsx         对外导出（默认 `export * from './<Container>'`，需要时改为懒加载导出）
+    style.less        页面骨架样式，子组件样式不放这里
+    widgets/          业务子组件，只负责一小部分功能
+      index.ts
+      <Widget>/
+        index.tsx
+        style.less
+```
+
+- 业务状态用模型 + 上下文组织，模型与 hook 都放在 core（`core` 与 `admin/core` 同构）：
+  - 每个域一个模型文件：`core/src/models/<domain>.ts`（不按模型建目录），状态用 `@observable accessor`、派生用 `@computed`、写操作用 `@action`；
+  - 顶层根模型 `core/src/models/root.ts`：全局只需一份的模型（如 `auth`）作为只读字段挂在根模型上，不再单独建 Provider；
+  - `core/src/hooks/use-root.ts` 的 `useRootCreator()` 用 `useMemo` 创建根模型并在挂载时触发全局模型初始化，再用 `createContextHook<RootModel>('Root')` 导出 `RootProvider` 与 `useRoot`；
+  - 各域 hook（如 `useAuth`）只是 `useRoot()` 取字段的封装；容器读到模型后用 `useObserver(() => ...)` 订阅渲染，页面不各自维护 loading / data；
+  - `RootProvider` 只在各 app 的 `App.tsx` 注入一次，配置后台对应 `AdminRootProvider`。
 
 ## 技术栈与工具链
 
@@ -71,6 +92,7 @@ React 19、React Router 8（`react-router`）、antd 6（PC 与配置后台）�
 - 测试统一从 `vite-plus/test` 引入 `expect` / `test`，不要额外声明 vitest 依赖。
 - 依赖版本统一写在 `pnpm-workspace.yaml` 的 catalog，包内用 `catalog:`；typescript、vite、vite-plus、less、@types/* 等公共构建与类型依赖只放根目录 `devDependencies`。
 - 所有内部包命名为 `@platform/*` 且 `private: true`，`exports` 直指 `src/index.ts`，源码直连、无预构建步骤；跨包引用一律使用包名，不要配置路径别名或写相对路径。唯一例外是 `@platform/server`：Nest 运行时无法直接执行 TS，该包由 `tsc` 编译到 `dist`，`exports` 指向 `dist/index.js` 与 `dist/index.d.ts`。
+- Vite 内置转换只支持 legacy 装饰器，标准（TC39）装饰器会被原样保留、浏览器直接语法报错，因此 `decoratorPlugin()`（`@platform/server/browser/vite`）先用 TypeScript 把含装饰器的文件降级成 `__esDecorate` 辅助函数。5 个应用配置与根 `vite.config.ts` 都已接入，新增可构建入口时不要漏掉。
 
 ## 常用命令
 
@@ -185,6 +207,7 @@ VITE_LOCAL_SERVER=1 pnpm build       # 未开启时本地服务代码会被 tree
 - 纯 UI 动作（按钮、插槽内容）直接写在 JSX 中，不为此新增 schema 字段或无意义的中间组件。
 - 注释只在逻辑不自明时添加，使用中文。
 - 服务端构造函数注入的类必须保留值导入（依赖 `design:paramtypes` 元数据），只有纯类型才用 `import type`；`apps/server` 已关闭 `consistent-type-imports` 自动修复，避免被误改成 `import type`。
+- 业务状态统一用 `@formvk/reactive` 的装饰器建模：`@observable accessor` 声明可写状态（必须带 `accessor`，普通字段装饰器只包初始值，基础类型不会响应）、`@computed` 派生只读值、`@action` 包裹写操作；模型实例放在各端 `core/src/models`，React 侧用 `@formvk/reactive-react` 的 `useObserver` 订阅，页面不各自维护 loading / data。
 
 ## CSS 类名前缀
 

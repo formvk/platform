@@ -1,5 +1,5 @@
 import { federation } from '@module-federation/vite'
-import { localServerPlugin } from '@platform/server/browser/vite'
+import { decoratorPlugin, localServerPlugin } from '@platform/server/browser/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig, lazyPlugins } from 'vite-plus'
 
@@ -24,6 +24,7 @@ export default defineConfig({
   base: '/platform/admin/pc/',
   plugins: lazyPlugins(() => [
     react(),
+    decoratorPlugin(),
     localServerPlugin(),
     federation({
       name: 'admin',

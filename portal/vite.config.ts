@@ -1,5 +1,5 @@
 import { federation } from '@module-federation/vite'
-import { localServerPlugin } from '@platform/server/browser/vite'
+import { decoratorPlugin, localServerPlugin } from '@platform/server/browser/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite-plus'
 
@@ -42,6 +42,7 @@ export default defineConfig({
   base: '/platform/',
   plugins: [
     react(),
+    decoratorPlugin(),
     localServerPlugin(),
     {
       // Vite 的 base 中间件只认 /platform/，这里把 /platform 重定向到带斜杠的入口

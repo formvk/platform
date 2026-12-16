@@ -183,6 +183,21 @@ settings:
 
 catalogs:
   default:
+    '@formvk/antd':
+      specifier: 1.1.0-beta.7
+      version: 1.1.0-beta.7
+    '@formvk/antd-mobile':
+      specifier: 0.2.0-beta.1
+      version: 0.2.0-beta.1
+    '@formvk/react':
+      specifier: 1.2.0-beta.19
+      version: 1.2.0-beta.19
+    '@formvk/reactive':
+      specifier: 1.2.0-beta.19
+      version: 1.2.0-beta.19
+    '@formvk/reactive-react':
+      specifier: 1.2.0-beta.19
+      version: 1.2.0-beta.19
     '@module-federation/vite':
       specifier: ^1.26.0
       version: 1.26.0
@@ -201,9 +216,18 @@ catalogs:
     '@nestjs/schematics':
       specifier: ^12.0.16
       version: 12.0.17
+    '@rollup/plugin-swc':
+      specifier: ^0.4.1
+      version: 0.4.1
     '@sqlite.org/sqlite-wasm':
       specifier: ^3.54.1-build1
       version: 3.54.1-build1
+    '@swc/core':
+      specifier: ^1.16.22
+      version: 1.16.30
+    '@swc/helpers':
+      specifier: ^0.5.24
+      version: 0.5.24
     '@types/node':
       specifier: ^24.19.4
       version: 24.19.4
@@ -275,6 +299,12 @@ importers:
       '@module-federation/vite':
         specifier: 'catalog:'
         version: 1.26.0(@voidzero-dev/vite-plus-core@8.4.0(@types/node@24.19.4)(less@4.9.1)(tsrs@7.1.0-beta.tsrs7)(typescript@6.0.3))(typescript@6.0.3)
+      '@rollup/plugin-swc':
+        specifier: 'catalog:'
+        version: 0.4.1(@swc/core@1.16.30(@swc/helpers@0.5.24))
+      '@swc/core':
+        specifier: 'catalog:'
+        version: 1.16.30(@swc/helpers@0.5.24)
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.4
@@ -308,6 +338,9 @@ importers:
 
   apps/admin:
     dependencies:
+      '@platform/admin-core':
+        specifier: workspace:*
+        version: link:../../packages/admin/core
       '@platform/admin-pc':
         specifier: workspace:*
         version: link:../../packages/admin/pc
@@ -335,6 +368,9 @@ importers:
 
   apps/admin-mobile:
     dependencies:
+      '@platform/admin-core':
+        specifier: workspace:*
+        version: link:../../packages/admin/core
       '@platform/admin-mobile':
         specifier: workspace:*
         version: link:../../packages/admin/mobile
@@ -365,6 +401,9 @@ importers:
       '@platform/components':
         specifier: workspace:*
         version: link:../../packages/components
+      '@platform/core':
+        specifier: workspace:*
+        version: link:../../packages/core
       '@platform/mobile':
         specifier: workspace:*
         version: link:../../packages/mobile
@@ -392,6 +431,9 @@ importers:
       '@platform/components':
         specifier: workspace:*
         version: link:../../packages/components
+      '@platform/core':
+        specifier: workspace:*
+        version: link:../../packages/core
       '@platform/pc':
         specifier: workspace:*
         version: link:../../packages/pc
@@ -440,7 +482,7 @@ importers:
     devDependencies:
       '@nestjs/cli':
         specifier: 'catalog:'
-        version: 12.0.15(@types/node@24.19.4)
+        version: 12.0.15(@swc/core@1.16.30(@swc/helpers@0.5.24))(@types/node@24.19.4)
       '@nestjs/schematics':
         specifier: 'catalog:'
         version: 12.0.17(chokidar@5.0.0)(typescript@6.0.3)
@@ -450,6 +492,15 @@ importers:
 
   packages/admin/core:
     dependencies:
+      '@formvk/react':
+        specifier: 'catalog:'
+        version: 1.2.0-beta.19(react@19.3.1)
+      '@formvk/reactive':
+        specifier: 'catalog:'
+        version: 1.2.0-beta.19
+      '@formvk/reactive-react':
+        specifier: 'catalog:'
+        version: 1.2.0-beta.19(react@19.3.1)
       '@platform/hooks':
         specifier: workspace:*
         version: link:../../hooks
@@ -459,12 +510,21 @@ importers:
       '@platform/types':
         specifier: workspace:*
         version: link:../../types
+      '@swc/helpers':
+        specifier: 'catalog:'
+        version: 0.5.24
       react:
         specifier: 'catalog:'
         version: 19.3.1
 
   packages/admin/mobile:
     dependencies:
+      '@formvk/antd-mobile':
+        specifier: 'catalog:'
+        version: 0.2.0-beta.1(antd-mobile@5.43.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@formvk/reactive-react':
+        specifier: 'catalog:'
+        version: 1.2.0-beta.19(react@19.3.1)
       '@platform/admin-core':
         specifier: workspace:*
         version: link:../core
@@ -480,6 +540,12 @@ importers:
 
   packages/admin/pc:
     dependencies:
+      '@formvk/antd':
+        specifier: 'catalog:'
+        version: 1.1.0-beta.7(antd@6.7.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@formvk/reactive-react':
+        specifier: 'catalog:'
+        version: 1.2.0-beta.19(react@19.3.1)
       '@platform/admin-core':
         specifier: workspace:*
         version: link:../core
@@ -498,6 +564,15 @@ importers:
 
   packages/core:
     dependencies:
+      '@formvk/react':
+        specifier: 'catalog:'
+        version: 1.2.0-beta.19(react@19.3.1)
+      '@formvk/reactive':
+        specifier: 'catalog:'
+        version: 1.2.0-beta.19
+      '@formvk/reactive-react':
+        specifier: 'catalog:'
+        version: 1.2.0-beta.19(react@19.3.1)
       '@platform/hooks':
         specifier: workspace:*
         version: link:../hooks
@@ -507,6 +582,9 @@ importers:
       '@platform/types':
         specifier: workspace:*
         version: link:../types
+      '@swc/helpers':
+        specifier: 'catalog:'
+        version: 0.5.24
       react:
         specifier: 'catalog:'
         version: 19.3.1
@@ -519,6 +597,12 @@ importers:
 
   packages/mobile:
     dependencies:
+      '@formvk/antd-mobile':
+        specifier: 'catalog:'
+        version: 0.2.0-beta.1(antd-mobile@5.43.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@formvk/reactive-react':
+        specifier: 'catalog:'
+        version: 1.2.0-beta.19(react@19.3.1)
       '@platform/components':
         specifier: workspace:*
         version: link:../components
@@ -534,6 +618,12 @@ importers:
 
   packages/pc:
     dependencies:
+      '@formvk/antd':
+        specifier: 'catalog:'
+        version: 1.1.0-beta.7(antd@6.7.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@formvk/reactive-react':
+        specifier: 'catalog:'
+        version: 1.2.0-beta.19(react@19.3.1)
       '@platform/components':
         specifier: workspace:*
         version: link:../components
@@ -702,6 +792,28 @@ packages:
     peerDependencies:
       postcss-selector-parser: ^7.1.1
 
+  '@dnd-kit/accessibility@3.1.1':
+    resolution: {integrity: sha512-2P+YgaXF+gRsIihwwY1gCsQSYnu9Zyj2py8kY5fFvUM1qm2WA2u639R6YNVfU4GWr+ZM5mqEsfHZZLoRONbemw==}
+    peerDependencies:
+      react: '>=16.8.0'
+
+  '@dnd-kit/core@6.3.1':
+    resolution: {integrity: sha512-xkGBRQQab4RLwgXxoqETICr6S5JlogafbhNsidmrkVv2YRs5MLwpjoF2qpiGjQt8S9AoxtIV603s0GIUpY5eYQ==}
+    peerDependencies:
+      react: '>=16.8.0'
+      react-dom: '>=16.8.0'
+
+  '@dnd-kit/sortable@10.0.0':
+    resolution: {integrity: sha512-+xqhmIIzvAYMGfBYYnbKuNicfSsk4RksY2XdmJhT+HAC01nix6fHCztU68jooFiMUB01Ky3F0FyOvhG/BZrWkg==}
+    peerDependencies:
+      '@dnd-kit/core': ^6.3.0
+      react: '>=16.8.0'
+
+  '@dnd-kit/utilities@3.2.2':
+    resolution: {integrity: sha512-+MKAJEOfaBe5SmV6t34p80MMKhjvUz0vRrvVJbPT0WElzaOJ/1xs+D+KDv+tD/NE5ujfrChEcshd4fLn0wpiqg==}
+    peerDependencies:
+      react: '>=16.8.0'
+
   '@emotion/hash@0.8.0':
     resolution: {integrity: sha512-kBJtf7PH6aWwZ6fka3zQ0p6SBYzx4fl1LoZXE2RrnYST9Xljm7WfKJrU4g/Xr3Beg72MLrp1AWNUmuYJTL7Cow==}
 
@@ -725,6 +837,51 @@ packages:
 
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
+
+  '@formvk/antd-mobile@0.2.0-beta.1':
+    resolution: {integrity: sha512-4ayQ3LjfFy0NAP9QHG47MJK535KHd/2wdZ8nZVgGN5tSTnvpSuwMHB/p3nTZk1wWOqvhCHm1OFos4vTGsh+UWw==}
+    peerDependencies:
+      antd-mobile: ^5.0.0
+      react: '>=18'
+      react-dom: '>=18'
+
+  '@formvk/antd@1.1.0-beta.7':
+    resolution: {integrity: sha512-7GJyNHyo/7G8z3UBWiPIBWmJvVAl7DDPrMQ0bgZtNt+89UmgZTVmzesn0dqrftRTuHYmS+yjt0KW665Pw1buYg==}
+    peerDependencies:
+      antd: ^6.0.0
+      react: '>=18'
+      react-dom: '>=18'
+
+  '@formvk/core@1.2.0-beta.19':
+    resolution: {integrity: sha512-UkQPGTpS2WWxqI4rD0OsAFWHgicXjXqxGT/vQS0coH4n0LJ/uOG5jSC7R0AnkxnYye/pV3eD6VLTbFvmp6TbGw==}
+
+  '@formvk/models@1.2.0-beta.19':
+    resolution: {integrity: sha512-M7HETJm77cxvNS4TNtKyw4MIdGcuc8/Vfdw5CnejZ3d/QBROUTtgZbDHkaOe3waVxHk7a7go4NURflZIU91f5A==}
+
+  '@formvk/path@1.2.0-beta.19':
+    resolution: {integrity: sha512-GDJEMyV+cozGPzgV92c/ur9EmDEmHBr++yj1mHGswmTzOc/TH3Hy/3gzV1Rrz5BuDG5vqEqebHaucaEY/C/MIg==}
+
+  '@formvk/react@1.2.0-beta.19':
+    resolution: {integrity: sha512-xjKlXhJV9szEwNUry4go0SIqoG9gAtM3tHIWiO3c5OxuympUlgOmOMPuu7hB+6fqC0hLisEbDL8r7uS4taHBEQ==}
+    peerDependencies:
+      react: '>=18'
+
+  '@formvk/reactive-react@1.2.0-beta.19':
+    resolution: {integrity: sha512-Utf1oo6E3CDFu7sN95ZDmICrllsmjVQOrFXqm7I+X8u42yLATNS5orJJPP8F8ilBYApONwdDKoNTNN5ZK0O4ag==}
+    peerDependencies:
+      react: '>=18'
+
+  '@formvk/reactive@1.2.0-beta.19':
+    resolution: {integrity: sha512-X5Z0tM9nD/U0L/v/2m5LZs6Vu/g3Uxcm9XHqT35/tnMYWqGwAIa0UOJd/z5NINLWIz5QrMSHzQSinZ6MPkx7DQ==}
+
+  '@formvk/schema@1.2.0-beta.19':
+    resolution: {integrity: sha512-lY1dfqs3njqYr2iegfmSOHzlD7YmiGbuPMQ+AZQ7HhnqsJ5i+WcQ4ZBr9DVCT8QYlltbHnRBwZcWDO15JJmnHg==}
+
+  '@formvk/shared@1.2.0-beta.19':
+    resolution: {integrity: sha512-7ysA0Ue/rzl/aKvx5TjHy1bWo1T9TpxY8hxDh2EH4wN3ejG2Mzf+/IwgkhPZ4YAv+wXybeVVMm3n+VLKeukwOw==}
+
+  '@formvk/validator@1.2.0-beta.19':
+    resolution: {integrity: sha512-PFOvzRKwXjkhD2k9YPRBG4imnscyKmhD7iAeAaVj0m+JWZFFAeuJSl9K/zXORiIogoyhY6cVDfRMY6Kne92njA==}
 
   '@inquirer/ansi@2.1.2':
     resolution: {integrity: sha512-gs91nc/KlpNAEWKdSrxZ+Sqwv/IxWMXvGkORdr0gmAz1eDre1o9Y7RCusRMS78TvUyNGiy+nPjQpIsMk2FDZfg==}
@@ -1572,6 +1729,25 @@ packages:
   '@rolldown/pluginutils@1.1.2':
     resolution: {integrity: sha512-9r1cDtD0TxNBF9lVoW3Xj29xy+K+6581w4SN++wpqCDp+PG7i6hL1iU6H3pxy0ULkApALahn4s8uvN/AsKAIWA==}
 
+  '@rollup/plugin-swc@0.4.1':
+    resolution: {integrity: sha512-widfnT1TbDc4hsV37PQ61ZoLGPJ7STZE4lQzA3gWKbcMfzjOgiGsoTYfSsq21H4J2UY1y3MKwejXTMkwN2tEtQ==}
+    engines: {node: '>=14.0.0'}
+    peerDependencies:
+      '@swc/core': ^1.3.0
+      rollup: ^3.0.0||^4.0.0
+    peerDependenciesMeta:
+      rollup:
+        optional: true
+
+  '@rollup/pluginutils@5.6.1':
+    resolution: {integrity: sha512-UlITTvTz384lAedpWucinI8jncqZ8tTf4CqupMVwu5NAoLYkugx4qQuw6WhST2gYKjg5UKiklmg32imWF2bX8Q==}
+    engines: {node: '>=14.0.0'}
+    peerDependencies:
+      rollup: ^1.20.0||^2.0.0||^3.0.0||^4.0.0||^5.0.0
+    peerDependenciesMeta:
+      rollup:
+        optional: true
+
   '@sindresorhus/is@4.6.0':
     resolution: {integrity: sha512-t09vSN3MdfsyCHoFcTRCH/iUtG7OJ0CsjzB8cjAmKc/va/kIgeDI/TxsigdncE/4be734m0cvIYwNaV4i2XqAw==}
     engines: {node: '>=10'}
@@ -1582,6 +1758,102 @@ packages:
 
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
+
+  '@swc/core-darwin-arm64@1.16.30':
+    resolution: {integrity: sha512-u9w+L5XQmCgMBVikisnfVM71+zg6+mrAJDTHNwYjJ51PWB6nrEkrluWBC9bRBAagk4FMvd7BKHpQYwyKS52pcQ==}
+    engines: {node: '>=10'}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@swc/core-darwin-x64@1.16.30':
+    resolution: {integrity: sha512-FPBjZVaDLi+wq9fmUpk1NyHjbzW2w/bNGzU/rkzwinHVWZpBIcJV131N6QLxf9Nu64zuBMxgmc13CCUWCT2K+w==}
+    engines: {node: '>=10'}
+    cpu: [x64]
+    os: [darwin]
+
+  '@swc/core-linux-arm-gnueabihf@1.16.30':
+    resolution: {integrity: sha512-1duWjcCShS05QJW5wr1Ip9QShlybwY5elmOXhMtiwIWduZWEibkwsnYclsQfPB/DbxflnIYacDyGzP3EBCUW0w==}
+    engines: {node: '>=10'}
+    cpu: [arm]
+    os: [linux]
+
+  '@swc/core-linux-arm64-gnu@1.16.30':
+    resolution: {integrity: sha512-qbRovbEs4wkbU7oVe+tZau9g+Ni5Ib/N5RfnsudzPTRpsCWhR+Okk04H9snXNskZZ3cowEHncCXffX05xPeJUg==}
+    engines: {node: '>=10'}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+
+  '@swc/core-linux-arm64-musl@1.16.30':
+    resolution: {integrity: sha512-Tt61XV8Pls+P1j7B/isKJGh7JD3zd9/Nugzfc77bdM9in2otEj+aT40fyTEWWgAyuj9ag2ZqjigQF/SkXTLIvg==}
+    engines: {node: '>=10'}
+    cpu: [arm64]
+    os: [linux]
+    libc: [musl]
+
+  '@swc/core-linux-ppc64-gnu@1.16.30':
+    resolution: {integrity: sha512-7jR8lvFbDkf/nFTq3EVX27l5eKsAxT3QrHXnBzTrgE8k9dYsaU15JN7Yd9gKT36WWKbk++gCu/hovMEiIKS8Qw==}
+    engines: {node: '>=10'}
+    cpu: [ppc64]
+    os: [linux]
+    libc: [glibc]
+
+  '@swc/core-linux-s390x-gnu@1.16.30':
+    resolution: {integrity: sha512-YtKLDkdYw/01PY30foTwgANGUMb7uZ96gfssYP7jk803OvILSPMmOnfd/J7Zyvm47nCYycD74JpSfb2kyf6Fdg==}
+    engines: {node: '>=10'}
+    cpu: [s390x]
+    os: [linux]
+    libc: [glibc]
+
+  '@swc/core-linux-x64-gnu@1.16.30':
+    resolution: {integrity: sha512-em6FZ5Zt2F5lyVwIeM5gsKUwrHKjI4WLPxN++vvm1oUPSIlx4KkWGM2gGatZdCprwbaA+9X1IXmaNGWQLvEN8w==}
+    engines: {node: '>=10'}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  '@swc/core-linux-x64-musl@1.16.30':
+    resolution: {integrity: sha512-TopnS22TuWA9X4Rs6NXpKaBt+AfZMeKX9ii4cd8LQ2rpnQyvZBIgCyUAvcwlfzWNF5L3+Dv+3BtaEIw6X2sNYw==}
+    engines: {node: '>=10'}
+    cpu: [x64]
+    os: [linux]
+    libc: [musl]
+
+  '@swc/core-win32-arm64-msvc@1.16.30':
+    resolution: {integrity: sha512-7SHSpbsPmAbUeO/8RMraFbCM1BJgX/WflMLvGx4g/j+dpQ+1HJ0HDzsqdA/lGpfPBZ5mUGXe3VIyGjaYC2UVDQ==}
+    engines: {node: '>=10'}
+    cpu: [arm64]
+    os: [win32]
+
+  '@swc/core-win32-ia32-msvc@1.16.30':
+    resolution: {integrity: sha512-NdkAcPlD109myl4rgDfNLRVWzZlTEsn7lkfDzUMj4KcsaDh8G3txbHe2SsVvlpX1gFv6uHXIgHvJLeVYtSo0dQ==}
+    engines: {node: '>=10'}
+    cpu: [ia32]
+    os: [win32]
+
+  '@swc/core-win32-x64-msvc@1.16.30':
+    resolution: {integrity: sha512-8eS+HpCRjcTIGCwSWjqrJ6o75thdfJ9NLfIsZT87cg7Tp0tiDYbbBvsM6r2Plv48h5I/QmfGg1Gin2AMoIUa5w==}
+    engines: {node: '>=10'}
+    cpu: [x64]
+    os: [win32]
+
+  '@swc/core@1.16.30':
+    resolution: {integrity: sha512-yUp6DH1NHGH0TTGuIzygO4LF9Vfmz3rDx/o0gbhVNHS/RWnBVtyp8rDBojWGpEZLqxw6VJKuhjc6IgIfa3Q8gQ==}
+    engines: {node: '>=10'}
+    peerDependencies:
+      '@swc/helpers': '>=0.5.17'
+    peerDependenciesMeta:
+      '@swc/helpers':
+        optional: true
+
+  '@swc/counter@0.1.3':
+    resolution: {integrity: sha512-e2BR4lsJkkRlKZ/qCHPw9ZaSxc0MVUd7gtbtaB7aMvHeJVYe8sOB8DBZkP2DtISHGSku9sCK6T6cnY0CtXrOCQ==}
+
+  '@swc/helpers@0.5.24':
+    resolution: {integrity: sha512-6tcXo4kA8HgGO7AVmawB57RYi/piBPYVHVcO6dXjX+SZw8GoHmi262sp4v2Ha2kNP9Cx84qei27yT+fjS1lxgg==}
+
+  '@swc/types@0.1.28':
+    resolution: {integrity: sha512-V6Mnml8v09QALx6K0elJ7o9K/MkVDtW3t6L+7Ou/JcWtb3xwId2AH4FeOceySd2JaO87IMw4+6vSZxLm34LPbw==}
 
   '@testing-library/dom@10.4.2':
     resolution: {integrity: sha512-yzr2S9HyAIdhz2/6qHgbs665Q7PKVcDF05vsOlHPxG1mo36gKVesdYVeDLnXgfjJ03CrKRk08knc6+E/9m8v2Q==}
@@ -1857,6 +2129,12 @@ packages:
     engines: {node: '>=20.0.0'}
     cpu: [x64]
     os: [win32]
+
+  '@vue/reactivity@3.5.47':
+    resolution: {integrity: sha512-6iuspHOyn9yenqhwELQiOeBa+JX3bpLVadwg8cwNkslqcOJZHuSUsbF7EUw92nV4ifKjZzF78EQnLThHwOnfAA==}
+
+  '@vue/shared@3.5.47':
+    resolution: {integrity: sha512-MrIBiAoWPEs9NBg2ZElTghaUMDfpVL+Zbogw31saY9vmHXShBncOAUzuYkAVASRWB3AsDhgCcn8L9LDG7Lez2Q==}
 
   '@webcontainer/api@1.6.4':
     resolution: {integrity: sha512-r9sHCXg1FcC1AMgppGwAc0vYWaQhqvg282cnsuPbJEzYnWifAdCVvg+8ngJUEHyHcomhJJp+/zuytite4ITHLw==}
@@ -2264,6 +2542,9 @@ packages:
     engines: {node: '>=4'}
     hasBin: true
 
+  estree-walker@2.0.2:
+    resolution: {integrity: sha512-Rfkk/Mp/DL7JVje3u18FxFujQlTNR2q6QfMSMB7AvCBx91NGj/ba3kCfza0f6dVDbw7YlRf/nDrn7pQrCCyQ/w==}
+
   estree-walker@3.0.3:
     resolution: {integrity: sha512-7RUKfXgSMMkzt6ZuXmqapOurLGPPfgj6l9uRZ7lRGolvk0y2yocc35LdcxKC5PQZdn2DMqioAQ2NoWcrTKmm6g==}
 
@@ -2360,6 +2641,9 @@ packages:
   hasown@2.0.4:
     resolution: {integrity: sha512-T2UbfbBEF32wiepXIsMlTW9+dDYC6wMh/t/vYA4tuOMKqWz/n3vr1NFSxQiyP+zk2mXsoMA/i/7qV6LKut1t1A==}
     engines: {node: '>= 0.4'}
+
+  hoist-non-react-statics@3.3.2:
+    resolution: {integrity: sha512-/gGivxi8JPKWNm/W0jSmzcMPpfpPLc3dY/6GxhX2hQ9iGj3aDfklV4ET7NjKpSinLpJ5vafa9iiGIEZg10SfBw==}
 
   http-errors@2.0.1:
     resolution: {integrity: sha512-4FbRdAX+bSdmo4AUFuS0WNiPz8NgFt+r8ThgNWmlrjQjt1Q7ZR9+zTlce2859x4KSXrwIsaeTqDoKQmtP8pLmQ==}
@@ -2805,6 +3089,9 @@ packages:
   react-fast-compare@3.2.4:
     resolution: {integrity: sha512-YbkgZfjvuokdt6zR8Oki8Bt4QXAZim/9HKSUr5J23GVyX2o8sYD/JlKSFrJvEFIPjotWvkGY7DgUS+udyr8cEw==}
 
+  react-is@16.13.1:
+    resolution: {integrity: sha512-24e6ynE2H+OKt4kqsOvNd8kBpV65zoxbA4BVsEOB3ARVWQki/DHzaUoC5KuON/BiccDaCCTZBuOcfZs70kR8bQ==}
+
   react-is@17.0.2:
     resolution: {integrity: sha512-w2GsyukL62IJnlaff/nRegPQR94C/XXamvMWmSHRJ4y7Ts/4ocGRmTHvOs8PSE6pB3dWOrD/nueuU5sduBsQ4w==}
 
@@ -2829,6 +3116,11 @@ packages:
         optional: true
       react-dom:
         optional: true
+
+  react-sticky-box@2.0.5:
+    resolution: {integrity: sha512-JEIuN7Q3razU1NNS0vddC12GXCUkj7T4aCpC9ZSTjgBddFsBdTcN1RhYXFLjCE/KDOQqX2Ix308BcdrqtSJbkQ==}
+    peerDependencies:
+      react: '>=16.8.0'
 
   react@19.3.1:
     resolution: {integrity: sha512-QNhWdt7nrgVWWQG58QuGsAR3jv3Hbe4mb4vz7w2csnHavciZJgda1CPNaldF6eVxv90ud3jUXpKlHL69gO38yw==}
@@ -2927,6 +3219,10 @@ packages:
   skin-tone@2.0.0:
     resolution: {integrity: sha512-kUMbT1oBJCpgrnKoSr0o6wPtvRWT9W9UKvGLwfJYO2WuahZRHOpEyL1ckyMGgMWh0UdpmaoFqKKD29WTomNEGA==}
     engines: {node: '>=8'}
+
+  smob@1.6.2:
+    resolution: {integrity: sha512-RQsvleCbF8cVHEv+xuDGaA4pOizFqJ0GgjtMSRo6oP8pnN7WsigHgVGey6aILRBKv4W2YOMHLqbKdnB6hpB9fw==}
+    engines: {node: '>=20.0.0'}
 
   source-map-js@1.3.0:
     resolution: {integrity: sha512-pdUVfIWcK0kCgK831ibqkZDcL7I9zljjOu0TQFnA+fiQ6y1CYqYB7RkTOHHO45FGMg5P/Mvk/+4ToQ7gAYAL5Q==}
@@ -3315,6 +3611,31 @@ snapshots:
     dependencies:
       postcss-selector-parser: 7.2.1
 
+  '@dnd-kit/accessibility@3.1.1(react@19.3.1)':
+    dependencies:
+      react: 19.3.1
+      tslib: 2.9.1
+
+  '@dnd-kit/core@6.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+    dependencies:
+      '@dnd-kit/accessibility': 3.1.1(react@19.3.1)
+      '@dnd-kit/utilities': 3.2.2(react@19.3.1)
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
+      tslib: 2.9.1
+
+  '@dnd-kit/sortable@10.0.0(@dnd-kit/core@6.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)':
+    dependencies:
+      '@dnd-kit/core': 6.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@dnd-kit/utilities': 3.2.2(react@19.3.1)
+      react: 19.3.1
+      tslib: 2.9.1
+
+  '@dnd-kit/utilities@3.2.2(react@19.3.1)':
+    dependencies:
+      react: 19.3.1
+      tslib: 2.9.1
+
   '@emotion/hash@0.8.0': {}
 
   '@emotion/unitless@0.7.5': {}
@@ -3338,6 +3659,93 @@ snapshots:
       '@floating-ui/utils': 0.2.12
 
   '@floating-ui/utils@0.2.12': {}
+
+  '@formvk/antd-mobile@0.2.0-beta.1(antd-mobile@5.43.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+    dependencies:
+      '@formvk/core': 1.2.0-beta.19
+      '@formvk/models': 1.2.0-beta.19
+      '@formvk/react': 1.2.0-beta.19(react@19.3.1)
+      '@formvk/reactive': 1.2.0-beta.19
+      '@formvk/reactive-react': 1.2.0-beta.19(react@19.3.1)
+      '@formvk/schema': 1.2.0-beta.19
+      '@formvk/shared': 1.2.0-beta.19
+      antd-mobile: 5.43.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      classnames: 2.5.1
+      dayjs: 1.11.23
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
+
+  '@formvk/antd@1.1.0-beta.7(antd@6.7.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+    dependencies:
+      '@ant-design/cssinjs': 2.1.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@ant-design/icons': 6.3.4(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@dnd-kit/core': 6.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@dnd-kit/sortable': 10.0.0(@dnd-kit/core@6.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
+      '@formvk/core': 1.2.0-beta.19
+      '@formvk/models': 1.2.0-beta.19
+      '@formvk/react': 1.2.0-beta.19(react@19.3.1)
+      '@formvk/reactive': 1.2.0-beta.19
+      '@formvk/reactive-react': 1.2.0-beta.19(react@19.3.1)
+      '@formvk/schema': 1.2.0-beta.19
+      '@formvk/shared': 1.2.0-beta.19
+      antd: 6.7.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      classnames: 2.5.1
+      dayjs: 1.11.23
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
+      react-sticky-box: 2.0.5(react@19.3.1)
+
+  '@formvk/core@1.2.0-beta.19':
+    dependencies:
+      '@formvk/reactive': 1.2.0-beta.19
+      '@formvk/shared': 1.2.0-beta.19
+      '@formvk/validator': 1.2.0-beta.19
+      '@swc/helpers': 0.5.24
+
+  '@formvk/models@1.2.0-beta.19':
+    dependencies:
+      '@formvk/core': 1.2.0-beta.19
+      '@formvk/reactive': 1.2.0-beta.19
+      '@formvk/schema': 1.2.0-beta.19
+      '@formvk/shared': 1.2.0-beta.19
+      '@swc/helpers': 0.5.24
+
+  '@formvk/path@1.2.0-beta.19': {}
+
+  '@formvk/react@1.2.0-beta.19(react@19.3.1)':
+    dependencies:
+      '@formvk/core': 1.2.0-beta.19
+      '@formvk/models': 1.2.0-beta.19
+      '@formvk/reactive': 1.2.0-beta.19
+      '@formvk/reactive-react': 1.2.0-beta.19(react@19.3.1)
+      '@formvk/schema': 1.2.0-beta.19
+      '@formvk/shared': 1.2.0-beta.19
+      hoist-non-react-statics: 3.3.2
+      react: 19.3.1
+
+  '@formvk/reactive-react@1.2.0-beta.19(react@19.3.1)':
+    dependencies:
+      '@formvk/reactive': 1.2.0-beta.19
+      hoist-non-react-statics: 3.3.2
+      react: 19.3.1
+
+  '@formvk/reactive@1.2.0-beta.19':
+    dependencies:
+      '@vue/reactivity': 3.5.47
+
+  '@formvk/schema@1.2.0-beta.19':
+    dependencies:
+      '@formvk/core': 1.2.0-beta.19
+      '@formvk/reactive': 1.2.0-beta.19
+      '@formvk/shared': 1.2.0-beta.19
+
+  '@formvk/shared@1.2.0-beta.19':
+    dependencies:
+      '@formvk/path': 1.2.0-beta.19
+
+  '@formvk/validator@1.2.0-beta.19':
+    dependencies:
+      '@formvk/shared': 1.2.0-beta.19
 
   '@inquirer/ansi@2.1.2': {}
 
@@ -3535,7 +3943,7 @@ snapshots:
       - utf-8-validate
       - vue-tsc
 
-  '@nestjs/cli@12.0.15(@types/node@24.19.4)':
+  '@nestjs/cli@12.0.15(@swc/core@1.16.30(@swc/helpers@0.5.24))(@types/node@24.19.4)':
     dependencies:
       '@angular-devkit/core': 22.2.7(chokidar@5.0.0)
       '@angular-devkit/schematics': 22.2.7(chokidar@5.0.0)
@@ -3552,6 +3960,8 @@ snapshots:
       ora: 9.4.1
       tsconfig-paths: 4.2.0
       typescript: 6.0.3
+    optionalDependencies:
+      '@swc/core': 1.16.30(@swc/helpers@0.5.24)
     transitivePeerDependencies:
       - '@types/node'
       - prettier
@@ -4125,11 +4535,86 @@ snapshots:
 
   '@rolldown/pluginutils@1.1.2': {}
 
+  '@rollup/plugin-swc@0.4.1(@swc/core@1.16.30(@swc/helpers@0.5.24))':
+    dependencies:
+      '@rollup/pluginutils': 5.6.1
+      '@swc/core': 1.16.30(@swc/helpers@0.5.24)
+      smob: 1.6.2
+
+  '@rollup/pluginutils@5.6.1':
+    dependencies:
+      '@types/estree': 1.0.11
+      estree-walker: 2.0.2
+      picomatch: 4.0.7
+
   '@sindresorhus/is@4.6.0': {}
 
   '@sqlite.org/sqlite-wasm@3.54.1-build1': {}
 
   '@standard-schema/spec@1.1.0': {}
+
+  '@swc/core-darwin-arm64@1.16.30':
+    optional: true
+
+  '@swc/core-darwin-x64@1.16.30':
+    optional: true
+
+  '@swc/core-linux-arm-gnueabihf@1.16.30':
+    optional: true
+
+  '@swc/core-linux-arm64-gnu@1.16.30':
+    optional: true
+
+  '@swc/core-linux-arm64-musl@1.16.30':
+    optional: true
+
+  '@swc/core-linux-ppc64-gnu@1.16.30':
+    optional: true
+
+  '@swc/core-linux-s390x-gnu@1.16.30':
+    optional: true
+
+  '@swc/core-linux-x64-gnu@1.16.30':
+    optional: true
+
+  '@swc/core-linux-x64-musl@1.16.30':
+    optional: true
+
+  '@swc/core-win32-arm64-msvc@1.16.30':
+    optional: true
+
+  '@swc/core-win32-ia32-msvc@1.16.30':
+    optional: true
+
+  '@swc/core-win32-x64-msvc@1.16.30':
+    optional: true
+
+  '@swc/core@1.16.30(@swc/helpers@0.5.24)':
+    dependencies:
+      '@swc/counter': 0.1.3
+      '@swc/types': 0.1.28
+    optionalDependencies:
+      '@swc/core-darwin-arm64': 1.16.30
+      '@swc/core-darwin-x64': 1.16.30
+      '@swc/core-linux-arm-gnueabihf': 1.16.30
+      '@swc/core-linux-arm64-gnu': 1.16.30
+      '@swc/core-linux-arm64-musl': 1.16.30
+      '@swc/core-linux-ppc64-gnu': 1.16.30
+      '@swc/core-linux-s390x-gnu': 1.16.30
+      '@swc/core-linux-x64-gnu': 1.16.30
+      '@swc/core-linux-x64-musl': 1.16.30
+      '@swc/core-win32-arm64-msvc': 1.16.30
+      '@swc/core-win32-ia32-msvc': 1.16.30
+      '@swc/core-win32-x64-msvc': 1.16.30
+      '@swc/helpers': 0.5.24
+
+  '@swc/counter@0.1.3': {}
+
+  '@swc/helpers@0.5.24': {}
+
+  '@swc/types@0.1.28':
+    dependencies:
+      '@swc/counter': 0.1.3
 
   '@testing-library/dom@10.4.2':
     dependencies:
@@ -4331,6 +4816,12 @@ snapshots:
 
   '@voidzero-dev/vite-plus-win32-x64-msvc@1.9.0':
     optional: true
+
+  '@vue/reactivity@3.5.47':
+    dependencies:
+      '@vue/shared': 3.5.47
+
+  '@vue/shared@3.5.47': {}
 
   '@webcontainer/api@1.6.4': {}
 
@@ -4638,6 +5129,8 @@ snapshots:
 
   esprima@4.0.1: {}
 
+  estree-walker@2.0.2: {}
+
   estree-walker@3.0.3:
     dependencies:
       '@types/estree': 1.0.11
@@ -4728,6 +5221,10 @@ snapshots:
   hasown@2.0.4:
     dependencies:
       function-bind: 1.1.2
+
+  hoist-non-react-statics@3.3.2:
+    dependencies:
+      react-is: 16.13.1
 
   http-errors@2.0.1:
     dependencies:
@@ -5138,6 +5635,8 @@ snapshots:
 
   react-fast-compare@3.2.4: {}
 
+  react-is@16.13.1: {}
+
   react-is@17.0.2: {}
 
   react-is@18.3.1: {}
@@ -5153,6 +5652,10 @@ snapshots:
       '@types/react': 19.3.3
       '@types/react-dom': 19.3.0(@types/react@19.3.3)
       react-dom: 19.3.1(react@19.3.1)
+
+  react-sticky-box@2.0.5(react@19.3.1):
+    dependencies:
+      react: 19.3.1
 
   react@19.3.1: {}
 
@@ -5264,6 +5767,8 @@ snapshots:
   skin-tone@2.0.0:
     dependencies:
       unicode-emoji-modifier-base: 1.0.0
+
+  smob@1.6.2: {}
 
   source-map-js@1.3.0: {}
 

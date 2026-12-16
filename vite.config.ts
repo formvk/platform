@@ -1,6 +1,9 @@
 import { defineConfig } from 'vite-plus'
 
+import { decoratorPlugin } from './packages/server/src/browser/vite.mts'
+
 export default defineConfig({
+  plugins: [decoratorPlugin()],
   fmt: {
     printWidth: 120,
     tabWidth: 2,

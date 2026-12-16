@@ -1,7 +1,7 @@
-import { useRequest } from '@platform/hooks'
-import { getAPIBase, requestJSON } from '@platform/shared'
-import type { AdminSummary } from '@platform/types'
+import type { AdminSummaryModel } from '../models/admin-summary'
+import { useAdminRoot } from './use-admin-root'
 
-export function useAdminSummary() {
-  return useRequest<AdminSummary>(() => requestJSON<AdminSummary>(`${getAPIBase()}/admin/stats`))
+/** 概览是全局单例模型，直接挂在根模型下 */
+export function useAdminSummary(): AdminSummaryModel {
+  return useAdminRoot().summary
 }

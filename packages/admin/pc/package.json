@@ -17,6 +17,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@formvk/antd": "catalog:",
+    "@formvk/reactive-react": "catalog:",
     "@platform/admin-core": "workspace:*",
     "antd": "catalog:",
     "react": "catalog:"

@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@platform/admin-core": "workspace:*",
     "@platform/admin-mobile": "workspace:*",
     "@platform/components": "workspace:*",
     "@platform/server": "workspace:*",
