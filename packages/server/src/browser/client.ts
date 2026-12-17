@@ -1,11 +1,14 @@
 /// <reference types="@proj-airi/unplugin-drizzle-orm-migrations/types" />
 import { migrate } from '@proj-airi/drizzle-orm-browser-migrator/pglite'
+import type { AxiosAdapter, InternalAxiosRequestConfig, ResponseType } from 'axios'
 import type { Hono } from 'hono'
 import migrations from 'virtual:drizzle-migrations.sql'
 
 import { createServerApp } from '../app'
 import { getDb } from '../db'
 import type { AuthEnv } from '../middleware/auth'
+import type { LocalServerRequestBody, LocalServerResponseBody } from './body'
+import { readLocalServerResponseBody, toFetchBody, toLocalServerRequestBody } from './body'
 
 /** 同 origin 只允许一个标签页持有数据库，用 Web Locks 选主 */
 const LOCK_NAME = 'platform-local-server'
@@ -19,12 +22,14 @@ const MAX_ATTEMPTS = 2
 export interface LocalServerRequestInit {
   method: string
   headers: Record<string, string>
-  body?: string
+  body: LocalServerRequestBody
 }
 
 export interface LocalServerResponse {
   status: number
-  body: string
+  /** 原样带回 Content-Type，axios 侧才能拿到正确的 blob 类型 */
+  contentType: string | null
+  body: LocalServerResponseBody
 }
 
 interface ForwardRequestMessage {
@@ -38,7 +43,8 @@ interface ForwardResponseMessage {
   type: 'response'
   id: string
   status: number
-  body: string
+  contentType: string | null
+  body: LocalServerResponseBody
 }
 
 type LocalServerMessage = ForwardRequestMessage | ForwardResponseMessage
@@ -140,6 +146,90 @@ function ensureApp(): Promise<Hono<AuthEnv>> {
   return appPromise
 }
 
+/**
+ * axios 适配器：把请求交给浏览器内的 Hono 应用，PC 与配置后台共用这一份。
+ * axios 的 config.url 只有相对路径，baseURL（/platform/api）需要拼回去再去掉 /platform，
+ * 这样得到的 /api/auth/login 与 Node 侧路由一致；响应体仍是统一信封，交给请求层解析。
+ */
+export function createLocalServerAdapter(): AxiosAdapter {
+  return async config => {
+    const url = `${(config.baseURL ?? '').replace(/^\/platform/, '')}${config.url ?? ''}`
+    const result = await requestLocalServer(url, {
+      method: (config.method ?? 'get').toUpperCase(),
+      headers: toRequestHeaders(config.headers),
+      body: await toLocalServerRequestBody(config.data),
+    })
+
+    return {
+      data: toResponseData(result, config.responseType),
+      status: result.status,
+      statusText: 'OK',
+      headers: result.contentType ? { 'content-type': result.contentType } : {},
+      config,
+    }
+  }
+}
+
+/**
+ * 按 axios 的 responseType 还原数据：json（默认）交给信封解析，
+ * text / blob / arraybuffer 直接返回原始内容，不套信封。
+ */
+function toResponseData(result: LocalServerResponse, responseType: ResponseType | undefined): unknown {
+  const { body } = result
+
+  if (body.kind === 'text') {
+    if (responseType === 'text') {
+      return body.data
+    }
+
+    if (!body.data) {
+      return undefined
+    }
+
+    try {
+      return JSON.parse(body.data)
+    } catch {
+      throw new Error('响应格式错误')
+    }
+  }
+
+  if (responseType === 'arraybuffer') {
+    return body.data
+  }
+
+  if (responseType === 'blob') {
+    return new Blob([body.data], result.contentType ? { type: result.contentType } : undefined)
+  }
+
+  throw new Error('响应格式错误')
+}
+
+/** 去掉值为空的请求头，浏览器内的 Hono 直接塞给 Request */
+function toRequestHeaders(headers: InternalAxiosRequestConfig['headers']): Record<string, string> {
+  const record = toHeaderRecord(headers)
+
+  return Object.fromEntries(Object.entries(record).filter((entry): entry is [string, string] => entry[1] !== undefined))
+}
+
+/** 请求头统一小写，交给浏览器内的 Hono */
+function toHeaderRecord(headers: InternalAxiosRequestConfig['headers']): Record<string, string | undefined> {
+  const entries = Object.entries(headers.toJSON()) as [string, unknown][]
+
+  return Object.fromEntries(entries.map(([key, value]) => [key.toLowerCase(), toHeaderValue(value)]))
+}
+
+function toHeaderValue(value: unknown): string | undefined {
+  if (Array.isArray(value)) {
+    return value.join(', ')
+  }
+
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    return value.toString()
+  }
+
+  return undefined
+}
+
 /** leader 首次请求时建库、跑迁移并装配 Hono */
 async function createApp(): Promise<Hono<AuthEnv>> {
   const db = getDb()
@@ -155,12 +245,25 @@ async function execute(url: string, init: LocalServerRequestInit): Promise<Local
   const response = await app.fetch(
     new Request(`http://local${url}`, {
       method: init.method,
-      headers: init.headers,
-      body: init.method === 'GET' ? undefined : init.body,
+      headers: toFetchHeaders(init),
+      body: init.method === 'GET' || init.method === 'HEAD' ? undefined : toFetchBody(init.body),
     })
   )
 
-  return { status: response.status, body: await response.text() }
+  return {
+    status: response.status,
+    contentType: response.headers.get('content-type'),
+    body: await readLocalServerResponseBody(response),
+  }
+}
+
+/** multipart 的 boundary 由浏览器重建，原来的 Content-Type 必须去掉 */
+function toFetchHeaders(init: LocalServerRequestInit): Record<string, string> {
+  if (init.body.kind !== 'form') {
+    return init.headers
+  }
+
+  return Object.fromEntries(Object.entries(init.headers).filter(([key]) => key !== 'content-type'))
 }
 
 /** follower 把请求广播给 leader，超时视为没有 leader */
@@ -179,7 +282,7 @@ function forward(url: string, init: LocalServerRequestInit): Promise<LocalServer
 
     pending.set(id, message => {
       clearTimeout(timer)
-      resolve({ status: message.status, body: message.body })
+      resolve({ status: message.status, contentType: message.contentType, body: message.body })
     })
 
     channel.postMessage({ type: 'request', id, url, init } satisfies ForwardRequestMessage)
@@ -219,7 +322,8 @@ async function handleMessage(message: LocalServerMessage): Promise<void> {
       type: 'response',
       id: message.id,
       status: 500,
-      body: JSON.stringify({ message: '本地服务处理失败' }),
+      contentType: 'application/json',
+      body: { kind: 'text', data: JSON.stringify({ code: 500, message: '本地服务处理失败', data: null }) },
     } satisfies ForwardResponseMessage)
   }
 }

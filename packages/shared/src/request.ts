@@ -1,21 +1,35 @@
 import type { ApiResponse } from '@platform/types'
-import axios from 'axios'
-import type { AxiosInstance, AxiosRequestConfig, AxiosResponse } from 'axios'
+import axios, { AxiosError } from 'axios'
+import type { AxiosInstance, AxiosRequestConfig, AxiosResponse, InternalAxiosRequestConfig } from 'axios'
 
 /** 后端约定的成功码：所有成功响应都返回 code 0 */
 export const SUCCESS_CODE = 0
 /** 响应体不符合 { code, message, data } 时使用的错误码 */
 const INVALID_RESPONSE_CODE = -1
 
-/** 统一信封下的业务错误，页面直接用 message 展示 */
-export class ApiError extends Error {
+/**
+ * 统一信封下的业务错误：继承 AxiosError，
+ * 业务错误（HTTP 200 但 code !== 0）与 HTTP 错误都能通过 `axios.isAxiosError()` 识别，
+ * `response` / `config` 也保持与 axios 一致；业务码放在 `status`（axios 的 `code` 是字符串）。
+ */
+export class ApiError<T = unknown> extends AxiosError<T> {
+  /** 业务码：当前复用 HTTP 状态码，-1 表示响应不符合信封 */
+  readonly status: number
+
+  /** 信封里的 data，失败时默认是 null，需要时携带错误详情 */
+  readonly data: T | undefined
+
   constructor(
-    readonly code: number,
+    status: number,
     message: string,
-    readonly data?: unknown
+    data?: T,
+    config?: InternalAxiosRequestConfig,
+    response?: AxiosResponse<T>
   ) {
-    super(message)
+    super(message, String(status), config, undefined, response)
     this.name = 'ApiError'
+    this.status = status
+    this.data = data
   }
 }
 
@@ -24,28 +38,28 @@ export interface CreateRequestOptions extends AxiosRequestConfig {
   onError?: (message: string, body: ApiResponse<unknown>) => void
 }
 
-/** 带路径参数模板能力的 axios 实例 */
+/** 带路径参数模板能力的 axios 实例：四个 createXxx 直接返回信封里的业务数据 */
 export interface RequestInstance extends AxiosInstance {
   /** GET：params 里与 url 占位符同名的字段填进路径，其余作为 query */
   createGet<T = unknown, P = Record<string, unknown>>(
     urlTemplate: string,
     options?: AxiosRequestConfig
-  ): (params?: P, config?: AxiosRequestConfig) => Promise<AxiosResponse<T>>
+  ): (params?: P, config?: AxiosRequestConfig) => Promise<T>
   /** POST：data 里与 url 占位符同名的字段填进路径，其余作为请求体 */
   createPost<T = unknown, P = unknown>(
     urlTemplate: string,
     options?: AxiosRequestConfig
-  ): (data?: P, config?: AxiosRequestConfig) => Promise<AxiosResponse<T>>
+  ): (data?: P, config?: AxiosRequestConfig) => Promise<T>
   /** PUT：与 createPost 一致 */
   createPut<T = unknown, P = unknown>(
     urlTemplate: string,
     options?: AxiosRequestConfig
-  ): (data?: P, config?: AxiosRequestConfig) => Promise<AxiosResponse<T>>
+  ): (data?: P, config?: AxiosRequestConfig) => Promise<T>
   /** DELETE：与 createGet 一致 */
   createDelete<T = unknown, P = Record<string, unknown>>(
     urlTemplate: string,
     options?: AxiosRequestConfig
-  ): (params?: P, config?: AxiosRequestConfig) => Promise<AxiosResponse<T>>
+  ): (params?: P, config?: AxiosRequestConfig) => Promise<T>
 }
 
 /**
@@ -64,37 +78,41 @@ export function createRequest(options: CreateRequestOptions = {}): RequestInstan
 
   /** GET 风格的包装：参数既填路径占位符，也作为 query，占位符用掉的字段不再重复发送 */
   function createGet<T = unknown, P = Record<string, unknown>>(urlTemplate: string, options?: AxiosRequestConfig) {
-    return (params?: P, config?: AxiosRequestConfig) => {
+    return async (params?: P, config?: AxiosRequestConfig) => {
       const { url, rest } = resolveUrl(urlTemplate, params)
 
-      return instance.get<T>(url, { ...options, params: rest, ...config })
+      const response = await instance.get<T>(url, { ...options, params: rest, ...config })
+      return response.data
     }
   }
 
   /** POST 风格的包装：data 里的占位符字段填进路径，其余仍作为请求体 */
   function createPost<T = unknown, P = unknown>(urlTemplate: string, options?: AxiosRequestConfig) {
-    return (data?: P, config?: AxiosRequestConfig) => {
+    return async (data?: P, config?: AxiosRequestConfig) => {
       const { url, rest } = resolveUrl(urlTemplate, data)
       const payload = isRecord(data) ? rest : data
 
-      return instance.post<T>(url, payload, { ...options, ...config })
+      const response = await instance.post<T>(url, payload, { ...options, ...config })
+      return response.data
     }
   }
 
   function createPut<T = unknown, P = unknown>(urlTemplate: string, options?: AxiosRequestConfig) {
-    return (data?: P, config?: AxiosRequestConfig) => {
+    return async (data?: P, config?: AxiosRequestConfig) => {
       const { url, rest } = resolveUrl(urlTemplate, data)
       const payload = isRecord(data) ? rest : data
 
-      return instance.put<T>(url, payload, { ...options, ...config })
+      const response = await instance.put<T>(url, payload, { ...options, ...config })
+      return response.data
     }
   }
 
   function createDelete<T = unknown, P = Record<string, unknown>>(urlTemplate: string, options?: AxiosRequestConfig) {
-    return (params?: P, config?: AxiosRequestConfig) => {
+    return async (params?: P, config?: AxiosRequestConfig) => {
       const { url, rest } = resolveUrl(urlTemplate, params)
 
-      return instance.delete<T>(url, { ...options, params: rest, ...config })
+      const response = await instance.delete<T>(url, { ...options, params: rest, ...config })
+      return response.data
     }
   }
 
@@ -136,15 +154,20 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function unwrap<T>(response: AxiosResponse<unknown>, onError?: CreateRequestOptions['onError']): AxiosResponse<T> {
+  // blob / arraybuffer / text 这类响应本身就是业务数据（文件下载等），不套信封
+  if (response.config.responseType && response.config.responseType !== 'json') {
+    return response as AxiosResponse<T>
+  }
+
   const body = readEnvelope(response.data)
 
   if (!body) {
-    throw new ApiError(INVALID_RESPONSE_CODE, '响应格式错误')
+    throw new ApiError(INVALID_RESPONSE_CODE, '响应格式错误', undefined, response.config, response)
   }
 
   if (body.code !== SUCCESS_CODE) {
     onError?.(body.message, body)
-    throw new ApiError(body.code, body.message, body.data)
+    throw new ApiError(body.code, body.message, body.data, response.config, response)
   }
 
   // 解包后 response.data 即业务数据，service 仍然只取 response.data
@@ -152,13 +175,24 @@ function unwrap<T>(response: AxiosResponse<unknown>, onError?: CreateRequestOpti
 }
 
 function toApiError(error: unknown, onError?: CreateRequestOptions['onError']): unknown {
+  if (error instanceof ApiError) {
+    return error
+  }
+
   if (axios.isAxiosError(error)) {
     const body = readEnvelope(error.response?.data)
 
     if (body) {
       onError?.(body.message, body)
-      return new ApiError(body.code, body.message, body.data)
+      return new ApiError(body.code, body.message, body.data, error.config, error.response)
     }
+
+    return error
+  }
+
+  // adapter 抛出的协议错误（如本地服务返回了非 JSON 内容）统一成 ApiError
+  if (error instanceof Error) {
+    return new ApiError(INVALID_RESPONSE_CODE, error.message)
   }
 
   return error

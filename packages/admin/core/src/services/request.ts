@@ -1,5 +1,5 @@
 import { API_BASE, createRequest } from '@platform/shared'
-import type { AxiosAdapter, InternalAxiosRequestConfig } from 'axios'
+import type { AxiosAdapter } from 'axios'
 
 /** 接口超时时间：本地服务响应很快，超时即视为异常 */
 const TIMEOUT = 15_000
@@ -17,56 +17,17 @@ if (import.meta.env.VITE_LOCAL_SERVER === '1') {
 }
 
 /**
- * 本地服务 adapter：把请求交给浏览器内的 Hono 应用。
- * axios 的 config.url 只有相对路径，baseURL（/platform/api）需要拼回去再去掉 /platform，
- * 这样得到的 /api/admin/stats 与 Node 侧路由一致；响应体仍是统一信封，交给拦截器解析。
+ * 本地服务 adapter：请求转换与 Hono 调用都在 @platform/server/browser/client，
+ * 这里只负责按需动态引入，未开启本地服务时它连同 PGlite 一起被 tree-shake。
  */
 function createLocalAdapter(): AxiosAdapter {
+  let adapter: Promise<AxiosAdapter> | null = null
+
   return async config => {
-    // 动态引入：未开启本地服务时，这段代码与 PGlite 在构建阶段一起被 tree-shake
-    const { requestLocalServer } = await import('@platform/server/browser/client')
-    const url = `${(config.baseURL ?? '').replace(/^\/platform/, '')}${config.url ?? ''}`
-    const result = await requestLocalServer(url, {
-      method: (config.method ?? 'get').toUpperCase(),
-      headers: toRequestHeaders(config.headers),
-      body: toRequestBody(config.data),
-    })
-    const data: unknown = result.body ? JSON.parse(result.body) : undefined
+    adapter ??= import('@platform/server/browser/client').then(({ createLocalServerAdapter }) =>
+      createLocalServerAdapter()
+    )
 
-    return { data, status: result.status, statusText: 'OK', headers: {}, config }
+    return (await adapter)(config)
   }
-}
-
-/** 去掉值为空的请求头，浏览器内的 Hono 直接塞给 Request */
-function toRequestHeaders(headers: InternalAxiosRequestConfig['headers']): Record<string, string> {
-  const record = toHeaderRecord(headers)
-
-  return Object.fromEntries(Object.entries(record).filter((entry): entry is [string, string] => entry[1] !== undefined))
-}
-
-function toRequestBody(data: unknown): string | undefined {
-  if (data === undefined || data === null) {
-    return undefined
-  }
-
-  return typeof data === 'string' ? data : JSON.stringify(data)
-}
-
-/** 请求头统一小写，交给浏览器内的 Hono */
-function toHeaderRecord(headers: InternalAxiosRequestConfig['headers']): Record<string, string | undefined> {
-  const entries = Object.entries(headers.toJSON()) as [string, unknown][]
-
-  return Object.fromEntries(entries.map(([key, value]) => [key.toLowerCase(), toHeaderValue(value)]))
-}
-
-function toHeaderValue(value: unknown): string | undefined {
-  if (Array.isArray(value)) {
-    return value.join(', ')
-  }
-
-  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
-    return String(value)
-  }
-
-  return undefined
 }

@@ -35,6 +35,7 @@
   },
   "devDependencies": {
     "@proj-airi/unplugin-drizzle-orm-migrations": "catalog:",
+    "axios": "catalog:",
     "drizzle-kit": "catalog:"
   }
 }

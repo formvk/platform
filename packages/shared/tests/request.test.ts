@@ -1,5 +1,5 @@
 import type { ApiResponse } from '@platform/types'
-import { AxiosError } from 'axios'
+import { AxiosError, isAxiosError } from 'axios'
 import type { AxiosAdapter, AxiosResponse, InternalAxiosRequestConfig } from 'axios'
 
 import { ApiError, createRequest } from '../src/request'
@@ -60,12 +60,20 @@ test('业务错误抛 ApiError 并触发 onError 提示', async () => {
     onError: message => messages.push(message),
   })
 
-  await expect(request.post('/demo')).rejects.toMatchObject({
-    name: 'ApiError',
-    code: 409,
-    message: '该邮箱已注册',
-  })
+  const failure = await request.post('/demo').catch((reason: unknown) => reason)
+
+  expect(failure).toBeInstanceOf(AxiosError)
+  expect(failure).toMatchObject({ name: 'ApiError', status: 409, message: '该邮箱已注册' })
+  expect(isAxiosError(failure)).toBe(true)
   expect(messages).toEqual(['该邮箱已注册'])
+})
+
+test('responseType 不是 json 时不做信封解包，原样返回', async () => {
+  const request = createStub(() => ({ data: 'a,b\n1,2' }))
+
+  const response = await request.get<string>('/export', { responseType: 'text' })
+
+  expect(response.data).toBe('a,b\n1,2')
 })
 
 test('HTTP 错误响应同样按信封解析成 ApiError', async () => {
@@ -85,21 +93,22 @@ test('HTTP 错误响应同样按信封解析成 ApiError', async () => {
   })
 
   await expect(request.get('/demo')).rejects.toBeInstanceOf(ApiError)
-  await expect(request.get('/demo')).rejects.toMatchObject({ code: 401, message: '请先登录' })
+  await expect(request.get('/demo')).rejects.toMatchObject({ status: 401, message: '请先登录' })
 })
 
 test('响应体不符合信封时按协议错误处理', async () => {
   const request = createStub(() => ({ data: { hello: 'world' } }))
 
-  await expect(request.get('/demo')).rejects.toMatchObject({ code: -1, message: '响应格式错误' })
+  await expect(request.get('/demo')).rejects.toMatchObject({ status: -1, message: '响应格式错误' })
 })
 
 test('createGet 把占位符填进路径，剩余参数才作为 query', async () => {
   const { request, captured } = createCapturing()
 
   const send = request.createGet<{ ok: boolean }, { id: number; name: string; page: number }>('/api/user/:id/:name')
-  await send({ id: 1, name: 'jack', page: 2 })
+  const result = await send({ id: 1, name: 'jack', page: 2 })
 
+  expect(result).toEqual({ ok: true })
   expect(captured[0]).toMatchObject({ url: '/api/user/1/jack', method: 'get', params: { page: 2 } })
 })
 

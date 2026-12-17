@@ -1,23 +1,19 @@
 import { request } from './request'
 import type { CurrentUserResult, LoginParams, LoginResult, LogoutResult, RegisterParams, RegisterResult } from './types'
 
-/** 账号相关接口：模型只依赖这一层，mock 与真实接口的差异由 request 的 adapter 消化 */
+/** 账号相关接口：用 createXxx 声明，直接返回信封里的业务数据 */
 export class AuthService {
-  register(params: RegisterParams): Promise<RegisterResult> {
-    return request.post<RegisterResult>('/auth/register', params).then(response => response.data)
-  }
+  /** POST /auth/register */
+  readonly register = request.createPost<RegisterResult, RegisterParams>('/auth/register')
 
-  login(params: LoginParams): Promise<LoginResult> {
-    return request.post<LoginResult>('/auth/login', params).then(response => response.data)
-  }
+  /** POST /auth/login */
+  readonly login = request.createPost<LoginResult, LoginParams>('/auth/login')
 
-  me(): Promise<CurrentUserResult> {
-    return request.get<CurrentUserResult>('/auth/me').then(response => response.data)
-  }
+  /** GET /auth/me */
+  readonly me = request.createGet<CurrentUserResult>('/auth/me')
 
-  logout(): Promise<LogoutResult> {
-    return request.post<LogoutResult>('/auth/logout').then(response => response.data)
-  }
+  /** POST /auth/logout */
+  readonly logout = request.createPost<LogoutResult>('/auth/logout')
 }
 
 export const authService = new AuthService()

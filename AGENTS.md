@@ -135,8 +135,17 @@ services/
 
 - 后端所有接口（含错误）固定返回 `{ code, message, data }`：成功 `code === 0`、`message` 为 `'ok'`、`data` 放业务数据；失败 `code` 复用 HTTP 状态码（400 / 401 / 404 / 409 / 500），`data` 默认为 `null`，需要时通过 `fail()` 的第三个参数携带错误详情。
 - 类型 `ApiResponse<T>` 定义在 `@platform/types`，后端用 `packages/server/src/shared/http.ts` 的 `ok()` / `fail()` 组装，别在 handler 里手写信封。
-- 前端解包与抛错由 `@platform/shared` 的 `createRequest` 负责：成功时把 `response.data` 换成信封里的 `data`，service 仍然只写 `.then(response => response.data)`；失败统一抛 `ApiError`（带 `code` / `message` / `data`），页面直接用 `message` 展示。
-- 带路径参数的接口用实例上的 `createGet` / `createPost` / `createPut` / `createDelete`：`request.createGet<Result, Params>('/user/:id/:name')({ id, name, page })` 会把 `id` / `name` 填进路径（URL 编码），并从 query（post/put 是 body）里删掉，不用再传一次；占位符缺值直接抛错。
+- 前端解包与抛错由 `@platform/shared` 的 `createRequest` 负责：成功时把 `response.data` 换成信封里的 `data`；失败统一抛 `ApiError`（继承 `AxiosError`，业务码在 `status`、`message` 直接展示、`data` 是信封里的错误详情，`response` / `config` 与 axios 一致，所以 `axios.isAxiosError()` 对业务错误与 HTTP 错误都成立）。
+- service 里的接口统一用实例上的 `createGet` / `createPost` / `createPut` / `createDelete` 声明，返回的 Promise 已经是信封里的业务数据，不要再写 `.then(response => response.data)`：
+
+  ```ts
+  export class AuthService {
+    readonly login = request.createPost<LoginResult, LoginParams>('/auth/login')
+    readonly me = request.createGet<CurrentUserResult>('/auth/me')
+  }
+  ```
+
+- 带路径参数的接口把模板写在 url 里：`request.createGet<Result, Params>('/user/:id/:name')({ id, name, page })` 会把 `id` / `name` 填进路径（URL 编码），并从 query（post/put 是 body）里删掉，不用再传一次；占位符缺值直接抛错。
 - 需要 toast 时给 `createRequest({ onError })` 传回调（PC / 移动端各自传 UI 库的提示方法），shared 本身不依赖任何 UI 库。
 
 ## 技术栈与工具链
@@ -251,6 +260,8 @@ VITE_LOCAL_SERVER=1 pnpm dev:pc    # 不依赖后端即可注册登录、刷新�
 - 多标签用 Web Locks 选主：抢到 `platform-local-server` 锁的标签页独占 PGlite，其余标签页通过 BroadcastChannel 把请求转发给 leader 并等待响应；转发超时（leader 已关闭）时清掉选主结果重新竞争，因此不要绕过 `requestLocalServer` 直接 new PGlite。
 - PGlite 用 IndexedDB 持久化，不需要 COOP / COEP，因此本地 dev / preview 与 GitHub Pages 都无需额外响应头。
 - 适配器用动态 `import('@platform/server/browser/client')`，未开启时整条链路（含 PGlite 的 wasm 与 data）不会进产物；开启时产物里才会出现 `pglite*.wasm` 等资源。
+- axios 适配器本身（URL 拼接、请求头 / body 转换）由 `browser/client.ts` 的 `createLocalServerAdapter()` 提供，`core` 与 `admin/core` 的 `request.ts` 只保留动态引入，不要再各写一份。
+- 请求 / 响应按内容类型转发（`browser/body.ts`）：JSON、CSV、纯文本等走 `text()`，`image/*`、`application/octet-stream` 等走 `arrayBuffer()` 传二进制；`FormData` / `File` 拆成可结构化克隆的条目列表再重建（boundary 由浏览器重新生成，所以转发时要丢掉原 `content-type`）。axios 侧按 `responseType` 还原 `json`（默认）/ `text` / `blob` / `arraybuffer`，非 `json` 的响应不套信封，文件下载直接拿 `Blob` / `ArrayBuffer`。
 
 ## 数据库与迁移
 
