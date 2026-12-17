@@ -1,4 +1,5 @@
 import { AdminRootProvider, useAdminRootCreator } from '@platform/admin-core'
+import { OptionsProvider } from '@platform/admin-mobile'
 import { ErrorBoundary } from '@platform/components'
 import { RouterProvider } from 'react-router'
 
@@ -9,9 +10,11 @@ export default function App() {
 
   return (
     <ErrorBoundary>
-      <AdminRootProvider value={root}>
-        <RouterProvider router={router} />
-      </AdminRootProvider>
+      <OptionsProvider>
+        <AdminRootProvider value={root}>
+          <RouterProvider router={router} />
+        </AdminRootProvider>
+      </OptionsProvider>
     </ErrorBoundary>
   )
 }
