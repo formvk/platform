@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@formvk/antd": "catalog:",
+    "@formvk/react": "catalog:",
     "@formvk/reactive-react": "catalog:",
     "@platform/admin-core": "workspace:*",
     "antd": "catalog:",

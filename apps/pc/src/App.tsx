@@ -1,5 +1,6 @@
 import { ErrorBoundary } from '@platform/components'
 import { RootProvider, useRootCreator } from '@platform/core'
+import { OptionsProvider } from '@platform/pc'
 import { RouterProvider } from 'react-router'
 
 import { router } from './router/routes'
@@ -10,7 +11,9 @@ export default function App() {
   return (
     <ErrorBoundary>
       <RootProvider value={root}>
-        <RouterProvider router={router} />
+        <OptionsProvider>
+          <RouterProvider router={router} />
+        </OptionsProvider>
       </RootProvider>
     </ErrorBoundary>
   )

@@ -17,6 +17,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@formvk/react": "catalog:",
     "@formvk/antd-mobile": "catalog:",
     "@formvk/reactive-react": "catalog:",
     "@platform/components": "workspace:*",
