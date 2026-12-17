@@ -1,5 +1,5 @@
-import type { Ctor, Token } from './di'
-import { ensureToken, registerClass, resolve, resolveClass } from './di'
+import type { Ctor, ForwardRef, Token } from './di'
+import { ensureToken, isForwardRef, registerClass, resolve, resolveClass, trackDependency } from './di'
 
 /**
  * 标记可注入的类：不传 token 时自动生成，只有循环依赖需要跨模块引用时才传 Symbol。
@@ -12,9 +12,56 @@ export function Injectable(token?: Token) {
   }
 }
 
-/** 字段注入：可传 Symbol，也可直接传类（如 AdminService） */
-export function Inject<T>(target: Token | Ctor<T>) {
+/** 字段注入：可传 Symbol，也可直接传类（如 AdminService）；环上某一方用 forwardRef 标记 */
+export function Inject<T>(target: Token | Ctor<T> | ForwardRef<T>) {
+  // 类定义时登记（forwardRef 不解引用），启动期由 validateDependencies 校验目标是否已注册
+  trackDependency(() => (isForwardRef(target) ? target.target() : target))
+
   return (_value: undefined, _context: ClassFieldDecoratorContext): (() => T) => {
+    if (isForwardRef(target)) {
+      return () => createLazyProxy(target.target)
+    }
+
     return () => (typeof target === 'function' ? resolveClass(target) : resolve<T>(target))
   }
+}
+
+/**
+ * forwardRef 字段的值：首次访问属性时才解析真实实例，
+ * 调用方法时绑定到真实实例，避免 this 指向代理导致私有字段或身份判断异常。
+ */
+function createLazyProxy<T>(getTarget: () => Token | Ctor<T>): T {
+  let instance: T | undefined
+
+  const load = () => {
+    if (instance === undefined) {
+      const target = getTarget()
+      instance = typeof target === 'function' ? resolveClass(target) : resolve<T>(target)
+    }
+
+    return instance as unknown as object
+  }
+
+  return new Proxy({} as object, {
+    get(_target, property) {
+      const current = load()
+      const value = Reflect.get(current, property, current)
+      return typeof value === 'function' ? value.bind(current) : value
+    },
+    set(_target, property, value) {
+      return Reflect.set(load(), property, value)
+    },
+    has(_target, property) {
+      return Reflect.has(load(), property)
+    },
+    ownKeys() {
+      return Reflect.ownKeys(load())
+    },
+    getOwnPropertyDescriptor(_target, property) {
+      return Reflect.getOwnPropertyDescriptor(load(), property)
+    },
+    getPrototypeOf() {
+      return Reflect.getPrototypeOf(load())
+    },
+  }) as unknown as T
 }

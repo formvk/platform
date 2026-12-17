@@ -2,7 +2,7 @@ import type { Hono, MiddlewareHandler } from 'hono'
 import type { AppEnv } from 'server/shared/context'
 import { ok } from 'server/shared/http'
 
-import { resolveClass } from './di'
+import { resolveClass, validateDependencies } from './di'
 import { controllerMiddlewares, controllers, joinPath, methodInputs, methodMiddlewares } from './route-state'
 
 /** 路由是运行期拼出来的，Hono 的 variadic 泛型推不出具体路径，这里只保留最小必要签名 */
@@ -10,8 +10,8 @@ type RouteRegistrar = (method: string, path: string, ...handlers: MiddlewareHand
 
 const INPUT_LABELS = { body: '@Body', query: '@Query' } as const
 
-/** @Body / @Query 只能用在带路由的 @Controller 方法上，用错位置在启动时直接报错 */
-function assertInputsInControllers(): void {
+/** @Body / @Query / @Use 只能用在带路由的 @Controller 方法上，用错位置在启动时直接报错 */
+function assertDecoratorUsage(): void {
   const handlers = new Set<Function>()
 
   for (const { routes } of controllers.values()) {
@@ -26,13 +26,21 @@ function assertInputsInControllers(): void {
       throw new Error(`[router] ${labels} 只能用在 @Controller 的路由方法上：${handler.name}`)
     }
   }
+
+  for (const handler of methodMiddlewares.keys()) {
+    if (!handlers.has(handler)) {
+      throw new Error(`[router] @Use 只能用在 @Controller 的路由方法上：${handler.name}`)
+    }
+  }
 }
 
 /** 按 @Controller 前缀 + 方法装饰器路径把控制器挂到 Hono，实例由 @Inject 容器装配 */
 export function mountControllers(app: Hono<AppEnv>, base: string): void {
-  assertInputsInControllers()
+  validateDependencies()
+  assertDecoratorUsage()
 
   const register = app.on as unknown as RouteRegistrar
+  const registeredRoutes = new Map<string, string>()
 
   for (const [target, { prefix, routes }] of controllers) {
     const instance = resolveClass(target) as Record<string, (...args: unknown[]) => unknown>
@@ -47,7 +55,17 @@ export function mountControllers(app: Hono<AppEnv>, base: string): void {
         throw new Error(`[router] ${target.name}.${key} 是 ${method} 请求，请改用 @Query`)
       }
 
-      register(method, joinPath(base, prefix, path), ...middlewares, async (context, next) => {
+      const fullPath = joinPath(base, prefix, path)
+      const routeKey = `${method} ${fullPath}`
+      const existing = registeredRoutes.get(routeKey)
+
+      if (existing) {
+        throw new Error(`[router] 路由重复：${routeKey}（${existing} 与 ${target.name}.${key}）`)
+      }
+
+      registeredRoutes.set(routeKey, `${target.name}.${key}`)
+
+      register(method, fullPath, ...middlewares, async (context, next) => {
         // 入参按装饰器书写顺序排在前面，之后依次是 context 与 next
         const args = await Promise.all(inputs.map(input => input.load(context)))
         const result = await instance[key](...args, context, next)
