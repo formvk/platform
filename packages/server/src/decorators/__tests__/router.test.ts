@@ -52,6 +52,11 @@ export class DemoController {
   scoped() {
     return { scoped: true }
   }
+
+  @Get('empty')
+  empty() {
+    // 不返回值，验证挂载层把 data 归一为 null
+  }
 }
 
 let app: Hono<AppEnv>
@@ -107,6 +112,24 @@ test('@Query 与 @Body 同时使用时按书写顺序传参，context 与 next �
     message: 'ok',
     data: { page: 3, title: 'form', method: 'POST', hasNext: true },
   })
+})
+
+test('控制器方法不返回值时 data 归一为 null', async () => {
+  const response = await app.request('/api/demo/empty')
+
+  expect(response.status).toBe(200)
+  await expect(response.json()).resolves.toEqual({ code: 0, message: 'ok', data: null })
+})
+
+test('@Body 收到非法 JSON 时返回 400 与中文文案', async () => {
+  const response = await app.request('/api/demo/create', {
+    method: 'POST',
+    body: '{bad',
+    headers: { 'content-type': 'application/json' },
+  })
+
+  expect(response.status).toBe(400)
+  await expect(response.json()).resolves.toEqual({ code: 400, message: '请求体不是合法的 JSON', data: null })
 })
 
 test('方法级 @Use 只作用于自身路由，控制器级中间件同时生效', async () => {

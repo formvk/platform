@@ -1,5 +1,13 @@
-import type { Ctor, ForwardRef, Token } from './di'
-import { ensureToken, isForwardRef, registerClass, resolve, resolveClass, trackDependency } from './di'
+import type { Container, Ctor, ForwardRef, Token } from './di'
+import {
+  currentContainer,
+  ensureToken,
+  isForwardRef,
+  registerClass,
+  resolve,
+  resolveClass,
+  trackDependency,
+} from './di'
 
 /**
  * 标记可注入的类：不传 token 时自动生成，只有循环依赖需要跨模块引用时才传 Symbol。
@@ -19,7 +27,8 @@ export function Inject<T>(target: Token | Ctor<T> | ForwardRef<T>) {
 
   return (_value: undefined, _context: ClassFieldDecoratorContext): (() => T) => {
     if (isForwardRef(target)) {
-      return () => createLazyProxy(target.target)
+      // 字段首次访问可能发生在请求阶段，创建代理时就要捕获所属容器
+      return () => createLazyProxy(target.target, currentContainer())
     }
 
     return () => (typeof target === 'function' ? resolveClass(target) : resolve<T>(target))
@@ -30,13 +39,13 @@ export function Inject<T>(target: Token | Ctor<T> | ForwardRef<T>) {
  * forwardRef 字段的值：首次访问属性时才解析真实实例，
  * 调用方法时绑定到真实实例，避免 this 指向代理导致私有字段或身份判断异常。
  */
-function createLazyProxy<T>(getTarget: () => Token | Ctor<T>): T {
+function createLazyProxy<T>(getTarget: () => Token | Ctor<T>, container: Container): T {
   let instance: T | undefined
 
   const load = () => {
     if (instance === undefined) {
       const target = getTarget()
-      instance = typeof target === 'function' ? resolveClass(target) : resolve<T>(target)
+      instance = typeof target === 'function' ? container.resolveClass(target) : container.resolve<T>(target)
     }
 
     return instance as unknown as object

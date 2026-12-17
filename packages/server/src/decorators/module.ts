@@ -1,5 +1,5 @@
 import type { Ctor, ModuleOptions } from './di'
-import { isInjectable, provide } from './di'
+import { isInjectable, registerValue } from './di'
 import { controllers } from './route-state'
 
 /** 声明模块：集中登记 providers / controllers，并注册值依赖 */
@@ -18,7 +18,7 @@ export function Module(options: ModuleOptions) {
     }
 
     for (const value of options.values ?? []) {
-      provide(value.token, value.value)
+      registerValue(value.token, value.value)
     }
 
     return target

@@ -32,3 +32,10 @@ test('provide 可覆盖 Symbol 依赖，resolve 未注册时直接报错', () =>
   expect(resolve<{ port: number }>(token)).toEqual({ port: 3000 })
   expect(() => resolve(Symbol('Missing'))).toThrow('未注册')
 })
+
+test('provide 注册 falsy 值后 resolve 直接返回，不会重新解析', () => {
+  const token = Symbol('Zero')
+  provide(token, 0)
+
+  expect(resolve<number>(token)).toBe(0)
+})

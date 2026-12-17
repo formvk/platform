@@ -2,7 +2,7 @@ import type { Hono, MiddlewareHandler } from 'hono'
 import type { AppEnv } from 'server/shared/context'
 import { ok } from 'server/shared/http'
 
-import { resolveClass, validateDependencies } from './di'
+import { Container, runInContainer, validateDependencies } from './di'
 import { controllerMiddlewares, controllers, joinPath, methodInputs, methodMiddlewares } from './route-state'
 
 /** 路由是运行期拼出来的，Hono 的 variadic 泛型推不出具体路径，这里只保留最小必要签名 */
@@ -34,16 +34,21 @@ function assertDecoratorUsage(): void {
   }
 }
 
-/** 按 @Controller 前缀 + 方法装饰器路径把控制器挂到 Hono，实例由 @Inject 容器装配 */
-export function mountControllers(app: Hono<AppEnv>, base: string): void {
-  validateDependencies()
+/** 把中间件绑定到所属容器：中间件里同步调用 resolveClass 时解析到当前 app 的实例 */
+function bindContainer(container: Container, middleware: MiddlewareHandler): MiddlewareHandler {
+  return (context, next) => runInContainer(container, () => middleware(context, next))
+}
+
+/** 按 @Controller 前缀 + 方法装饰器路径把控制器挂到 Hono，实例由传入的容器装配（默认每次新建独立容器） */
+export function mountControllers(app: Hono<AppEnv>, base: string, container: Container = new Container()): void {
+  validateDependencies(container)
   assertDecoratorUsage()
 
   const register = app.on as unknown as RouteRegistrar
   const registeredRoutes = new Map<string, string>()
 
   for (const [target, { prefix, routes }] of controllers) {
-    const instance = resolveClass(target) as Record<string, (...args: unknown[]) => unknown>
+    const instance = container.resolveClass(target) as Record<string, (...args: unknown[]) => unknown>
 
     for (const { method, path, key, handler } of routes) {
       const inputs = methodInputs.get(handler) ?? []
@@ -65,14 +70,19 @@ export function mountControllers(app: Hono<AppEnv>, base: string): void {
 
       registeredRoutes.set(routeKey, `${target.name}.${key}`)
 
-      register(method, fullPath, ...middlewares, async (context, next) => {
-        // 入参按装饰器书写顺序排在前面，之后依次是 context 与 next
-        const args = await Promise.all(inputs.map(input => input.load(context)))
-        const result = await instance[key](...args, context, next)
+      register(
+        method,
+        fullPath,
+        ...middlewares.map(middleware => bindContainer(container, middleware)),
+        async (context, next) => {
+          // 入参按装饰器书写顺序排在前面，之后依次是 context 与 next
+          const args = await Promise.all(inputs.map(input => input.load(context)))
+          const result = await runInContainer(container, () => instance[key](...args, context, next))
 
-        // 控制器只返回业务数据，信封与状态码在这里统一处理
-        return context.json(ok(result))
-      })
+          // 控制器只返回业务数据，信封与状态码在这里统一处理；undefined 归一为 null，避免序列化时丢掉 data 字段
+          return context.json(ok(result ?? null))
+        }
+      )
     }
   }
 }

@@ -10,7 +10,12 @@ import { controllerMiddlewares, controllers, methodInputs, methodMiddlewares, me
 /** @Get() 表示控制器前缀本身；路径不带前导 /，传了也会被 joinPath 归一 */
 function createRouteDecorator(method: RouteRecord['method']) {
   return (path = '') =>
-    (value: Function, _context: ClassMethodDecoratorContext): void => {
+    (value: Function, context: ClassMethodDecoratorContext): void => {
+      // 同一方法写多个路由装饰器时后写的会覆盖前者，这里直接报错避免静默丢失路由
+      if (methodRoutes.has(value)) {
+        throw new Error(`[decorators] ${String(context.name)} 只能声明一个路由装饰器`)
+      }
+
       methodRoutes.set(value, { method, path })
     }
 }
@@ -90,12 +95,12 @@ export function Use(...middlewares: MiddlewareHandler[]) {
   }
 }
 
-/** 请求体缺失或不是 JSON 时返回 undefined，交给 zod 决定是否报错 */
+/** 请求体缺失或不是合法 JSON 时直接报中文错误，避免 zod 输出英文默认文案 */
 async function readJson(context: Context): Promise<unknown> {
   try {
     return await context.req.json()
   } catch {
-    return undefined
+    throw new AppError('INVALID_INPUT', '请求体不是合法的 JSON')
   }
 }
 
