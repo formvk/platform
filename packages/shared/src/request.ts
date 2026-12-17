@@ -72,16 +72,15 @@ export function createRequest(options: CreateRequestOptions = {}): RequestInstan
   const instance = axios.create(axiosConfig)
 
   instance.interceptors.response.use(
-    response => unwrap(response, onError),
+    response => unwrapResponse(response, onError),
     (error: unknown) => Promise.reject(toApiError(error, onError))
   )
 
   /** GET 风格的包装：参数既填路径占位符，也作为 query，占位符用掉的字段不再重复发送 */
   function createGet<T = unknown, P = Record<string, unknown>>(urlTemplate: string, options?: AxiosRequestConfig) {
     return async (params?: P, config?: AxiosRequestConfig) => {
-      const { url, rest } = resolveUrl(urlTemplate, params)
-
-      const response = await instance.get<T>(url, { ...options, params: rest, ...config })
+      const { url, params: query } = planRequest('get', urlTemplate, params)
+      const response = await instance.get<T>(url, { ...options, params: query, ...config })
       return response.data
     }
   }
@@ -89,9 +88,7 @@ export function createRequest(options: CreateRequestOptions = {}): RequestInstan
   /** POST 风格的包装：data 里的占位符字段填进路径，其余仍作为请求体 */
   function createPost<T = unknown, P = unknown>(urlTemplate: string, options?: AxiosRequestConfig) {
     return async (data?: P, config?: AxiosRequestConfig) => {
-      const { url, rest } = resolveUrl(urlTemplate, data)
-      const payload = isRecord(data) ? rest : data
-
+      const { url, data: payload } = planRequest('post', urlTemplate, data)
       const response = await instance.post<T>(url, payload, { ...options, ...config })
       return response.data
     }
@@ -99,9 +96,7 @@ export function createRequest(options: CreateRequestOptions = {}): RequestInstan
 
   function createPut<T = unknown, P = unknown>(urlTemplate: string, options?: AxiosRequestConfig) {
     return async (data?: P, config?: AxiosRequestConfig) => {
-      const { url, rest } = resolveUrl(urlTemplate, data)
-      const payload = isRecord(data) ? rest : data
-
+      const { url, data: payload } = planRequest('put', urlTemplate, data)
       const response = await instance.put<T>(url, payload, { ...options, ...config })
       return response.data
     }
@@ -109,9 +104,8 @@ export function createRequest(options: CreateRequestOptions = {}): RequestInstan
 
   function createDelete<T = unknown, P = Record<string, unknown>>(urlTemplate: string, options?: AxiosRequestConfig) {
     return async (params?: P, config?: AxiosRequestConfig) => {
-      const { url, rest } = resolveUrl(urlTemplate, params)
-
-      const response = await instance.delete<T>(url, { ...options, params: rest, ...config })
+      const { url, params: query } = planRequest('delete', urlTemplate, params)
+      const response = await instance.delete<T>(url, { ...options, params: query, ...config })
       return response.data
     }
   }
@@ -123,7 +117,10 @@ export function createRequest(options: CreateRequestOptions = {}): RequestInstan
  * 把 `/user/:id/:name` 里的占位符替换成参数值，返回替换后的 url 与剩余参数。
  * 占位符用掉的字段会从剩余参数里删掉，避免既出现在路径里又出现在 query / body 里。
  */
-function resolveUrl(urlTemplate: string, source: unknown): { url: string; rest: Record<string, unknown> | undefined } {
+export function resolveUrl(
+  urlTemplate: string,
+  source: unknown
+): { url: string; rest: Record<string, unknown> | undefined } {
   const rest = isRecord(source) ? { ...source } : undefined
 
   const url = urlTemplate.replace(/:(\w+)/g, (_match, key: string) => {
@@ -140,6 +137,27 @@ function resolveUrl(urlTemplate: string, source: unknown): { url: string; rest: 
   return { url, rest }
 }
 
+export interface PlannedRequest {
+  url: string
+  params?: Record<string, unknown>
+  data?: unknown
+}
+
+/** 按方法合成实际请求：GET / DELETE 用 query，POST / PUT 用请求体，路径占位符在两者里都会被剔除 */
+export function planRequest(
+  method: 'get' | 'post' | 'put' | 'delete',
+  urlTemplate: string,
+  input?: unknown
+): PlannedRequest {
+  const { url, rest } = resolveUrl(urlTemplate, input)
+
+  if (method === 'get' || method === 'delete') {
+    return { url, params: rest }
+  }
+
+  return { url, data: isRecord(input) ? rest : input }
+}
+
 /** 路径占位符只接受字符串、数字与布尔值，避免把对象拼成 [object Object] */
 function toPathValue(key: string, value: unknown): string {
   if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
@@ -153,7 +171,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function unwrap<T>(response: AxiosResponse<unknown>, onError?: CreateRequestOptions['onError']): AxiosResponse<T> {
+/** 拆信封：非 json 的 responseType 原样返回，其余按 { code, message, data } 解包 */
+export function unwrapResponse<T>(
+  response: AxiosResponse<unknown>,
+  onError?: CreateRequestOptions['onError']
+): AxiosResponse<T> {
   // blob / arraybuffer / text 这类响应本身就是业务数据（文件下载等），不套信封
   if (response.config.responseType && response.config.responseType !== 'json') {
     return response as AxiosResponse<T>
@@ -174,7 +196,8 @@ function unwrap<T>(response: AxiosResponse<unknown>, onError?: CreateRequestOpti
   return { ...response, data: body.data as T }
 }
 
-function toApiError(error: unknown, onError?: CreateRequestOptions['onError']): unknown {
+/** 错误归一：信封错误转 ApiError，协议错误包装成 -1，其余原样抛回 */
+export function toApiError(error: unknown, onError?: CreateRequestOptions['onError']): unknown {
   if (error instanceof ApiError) {
     return error
   }
@@ -199,7 +222,7 @@ function toApiError(error: unknown, onError?: CreateRequestOptions['onError']): 
 }
 
 /** 只接受完整的 { code, message, data }，结构不符按协议错误处理 */
-function readEnvelope(value: unknown): ApiResponse<unknown> | undefined {
+export function readEnvelope(value: unknown): ApiResponse<unknown> | undefined {
   if (!value || typeof value !== 'object') {
     return undefined
   }

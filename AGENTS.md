@@ -314,6 +314,7 @@ pnpm build
 ```
 
 - 单元测试只测纯方法/纯函数，不为展示型组件补渲染测试。
+- 单测必须调用真实实现，禁止 mock 业务代码：接口测试用内存 PGlite（`createDb()` 不传 dataDir）跑真实迁移、真实仓储与真实 Hono 路由；service 测试直接连内存库；请求层测 `resolveUrl` / `planRequest` / `readEnvelope` / `unwrapResponse` / `toApiError` 这些纯函数，并用 axios `adapter` 替换网络出口验证四个 `createXxx`（只替换传输层，拦截器与解包逻辑仍走真实代码）。只有外部依赖（第三方 SDK、网络出口、UI 渲染）确实无法在测试环境运行时，才替换最外层传输 / IO，并在测试里注明原因。
 - 单测文件放在被测模块同级的 `__tests__` 目录，命名 `<模块>.test.ts`，如 `src/modules/auth/__tests__/auth.service.test.ts`；不放仓库根或单独的 `test/` 目录，也不进构建产物（`tsconfig.build.json` 已排除 `src/**/__tests__/**`）。
 - 配置端与移动端涉及同一能力时，保持与 PC 端逻辑一致。
 - 不要自动执行 `git commit` / `git push`，除非明确要求。

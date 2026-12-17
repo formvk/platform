@@ -1,114 +1,104 @@
-import type { AuthRepository, SessionRecord, UserRecord } from '../auth.repository'
+import { join } from 'node:path'
+
+import { sql } from 'drizzle-orm'
+import { migrate } from 'drizzle-orm/pglite/migrator'
+
+import type { Db } from '../../../db'
+import { createDb } from '../../../db'
+import { AppError } from '../../../shared/errors'
+import { createAuthRepository } from '../auth.repository'
 import { createAuthService } from '../auth.service'
+import type { AuthService } from '../auth.service'
 
-interface MemoryState {
-  users: UserRecord[]
-  sessions: SessionRecord[]
-}
+const MIGRATIONS_FOLDER = join(import.meta.dirname, '..', '..', '..', 'db', 'migrations')
 
-/** service 只依赖 repository 接口，这里用内存实现隔离数据库 */
-function createDeps() {
-  const state: MemoryState = { users: [], sessions: [] }
-  /** 测试里可直接改 current 模拟时间流逝 */
-  const time = { current: new Date('2026-01-01T00:00:00.000Z') }
-  let nextUserId = 1
-  let nextToken = 1
+let db: Db
+let service: AuthService
+let now: Date
+let tokenSeed: number
 
-  const repository: AuthRepository = {
-    async findUserById(id) {
-      return state.users.find(user => user.id === id)
-    },
-    async findUserByEmail(email) {
-      return state.users.find(user => user.email === email)
-    },
-    async createUser(input) {
-      const user: UserRecord = { id: nextUserId, ...input }
-      nextUserId += 1
-      state.users.push(user)
-      return user
-    },
-    async createSession(session) {
-      state.sessions.push(session)
-    },
-    async findValidSession(token, now) {
-      return state.sessions.find(session => session.token === token && session.expiresAt > now)
-    },
-    async deleteSession(token) {
-      const index = state.sessions.findIndex(session => session.token === token)
-      if (index >= 0) {
-        state.sessions.splice(index, 1)
-      }
-    },
-  }
-
-  const service = createAuthService({
-    repository,
-    clock: { now: () => time.current },
-    createToken: () => `token-${nextToken++}`,
-  })
-
-  return { state, time, service }
-}
-
-test('register 哈希密码并签发 7 天会话', async () => {
-  const { state, service } = createDeps()
-
-  const session = await service.register({ email: 'user@example.com', password: 'password123' })
-
-  expect(session.user).toEqual({ id: 1, email: 'user@example.com' })
-  expect(session.token).toBe('token-1')
-  expect(session.expiresAt).toBe('2026-01-08T00:00:00.000Z')
-  expect(state.users[0]?.passwordHash.startsWith('pbkdf2$')).toBe(true)
-  expect(state.sessions).toHaveLength(1)
+beforeAll(async () => {
+  db = createDb()
+  await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER })
 })
 
-test('register 拒绝重复邮箱', async () => {
-  const { service } = createDeps()
-  await service.register({ email: 'user@example.com', password: 'password123' })
+beforeEach(async () => {
+  // 每个用例都从空表开始，迁移本身由上面的 beforeAll 执行一次
+  await db.execute(sql`TRUNCATE users, sessions RESTART IDENTITY CASCADE`)
 
-  await expect(service.register({ email: 'user@example.com', password: 'password123' })).rejects.toMatchObject({
+  now = new Date('2026-01-01T00:00:00.000Z')
+  tokenSeed = 0
+  service = createAuthService({
+    repository: createAuthRepository(db),
+    clock: { now: () => now },
+    createToken: () => {
+      tokenSeed += 1
+      return `token-${tokenSeed}`
+    },
+  })
+})
+
+test('注册写入用户与会话，密码以 PBKDF2 哈希存储', async () => {
+  const session = await service.register({ email: 'jack@example.com', password: 'password123' })
+
+  expect(session.user.email).toBe('jack@example.com')
+  expect(session.token).toBe('token-1')
+  expect(session.expiresAt).toBe('2026-01-08T00:00:00.000Z')
+
+  const result = await db.execute(sql`SELECT password_hash FROM users WHERE email = 'jack@example.com'`)
+  const passwordHash = String((result.rows[0] as { password_hash: string }).password_hash)
+
+  expect(passwordHash.startsWith('pbkdf2$')).toBe(true)
+  expect(passwordHash).not.toContain('password123')
+})
+
+test('重复邮箱注册抛 CONFLICT，且不会写入第二条用户', async () => {
+  await service.register({ email: 'jack@example.com', password: 'password123' })
+
+  await expect(service.register({ email: 'jack@example.com', password: 'password123' })).rejects.toMatchObject({
+    name: 'AppError',
     code: 'CONFLICT',
     message: '该邮箱已注册',
   })
+
+  const result = await db.execute(sql`SELECT count(*)::int AS total FROM users`)
+  expect(result.rows[0]).toEqual({ total: 1 })
 })
 
-test('login 校验密码，成功后签发新的会话', async () => {
-  const { service } = createDeps()
-  await service.register({ email: 'user@example.com', password: 'password123' })
+test('登录成功签发新会话，密码错误抛 UNAUTHORIZED', async () => {
+  await service.register({ email: 'jack@example.com', password: 'password123' })
 
-  await expect(service.login({ email: 'user@example.com', password: 'wrong-password' })).rejects.toMatchObject({
-    code: 'UNAUTHORIZED',
-  })
+  const session = await service.login({ email: 'jack@example.com', password: 'password123' })
+  expect(session.token).toBe('token-2')
+
+  await expect(service.login({ email: 'jack@example.com', password: 'wrong-password' })).rejects.toBeInstanceOf(
+    AppError
+  )
   await expect(service.login({ email: 'nobody@example.com', password: 'password123' })).rejects.toMatchObject({
     code: 'UNAUTHORIZED',
+    message: '邮箱或密码错误',
   })
-
-  const session = await service.login({ email: 'user@example.com', password: 'password123' })
-
-  expect(session.user.email).toBe('user@example.com')
-  expect(session.token).toBe('token-2')
 })
 
-test('getCurrentUser 校验 token，logout 后会话立即失效', async () => {
-  const { service } = createDeps()
-  const session = await service.register({ email: 'user@example.com', password: 'password123' })
+test('getCurrentUser 校验会话有效期，过期后抛 UNAUTHORIZED', async () => {
+  const session = await service.register({ email: 'jack@example.com', password: 'password123' })
 
-  await expect(service.getCurrentUser(session.token)).resolves.toEqual({ id: 1, email: 'user@example.com' })
-  await expect(service.getCurrentUser(undefined)).rejects.toMatchObject({ code: 'UNAUTHORIZED' })
-  await expect(service.getCurrentUser('missing-token')).rejects.toMatchObject({ code: 'UNAUTHORIZED' })
+  await expect(service.getCurrentUser(session.token)).resolves.toEqual({ id: 1, email: 'jack@example.com' })
+  await expect(service.getCurrentUser(undefined)).rejects.toMatchObject({ message: '请先登录' })
 
-  await service.logout(session.token)
-
+  // 会话有效期 7 天，往后挪 8 天即过期
+  now = new Date('2026-01-09T00:00:00.000Z')
   await expect(service.getCurrentUser(session.token)).rejects.toMatchObject({
     message: '登录状态已失效，请重新登录',
   })
 })
 
-test('getCurrentUser 拒绝已过期的会话', async () => {
-  const { time, service } = createDeps()
-  const session = await service.register({ email: 'user@example.com', password: 'password123' })
+test('logout 删除会话，重复退出与空 token 都不报错', async () => {
+  const session = await service.register({ email: 'jack@example.com', password: 'password123' })
 
-  time.current = new Date('2026-01-09T00:00:00.000Z')
-
+  await service.logout(session.token)
   await expect(service.getCurrentUser(session.token)).rejects.toMatchObject({ code: 'UNAUTHORIZED' })
+
+  await expect(service.logout(session.token)).resolves.toBeUndefined()
+  await expect(service.logout(undefined)).resolves.toBeUndefined()
 })

@@ -1,4 +1,4 @@
-import { buildQuery, joinURL, resolveRouterBase } from '../src/index.ts'
+import { buildQuery, joinURL, resolveRouterBase } from '../index'
 
 test('joinURL 拼接 base 与 path', () => {
   expect(joinURL('/api', 'hello')).toBe('/api/hello')

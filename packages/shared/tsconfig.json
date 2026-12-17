@@ -4,5 +4,5 @@
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "types": ["vite/client", "vite-plus/test/globals"]
   },
-  "include": ["src", "tests"]
+  "include": ["src"]
 }
