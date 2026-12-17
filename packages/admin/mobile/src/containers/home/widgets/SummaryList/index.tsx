@@ -1,5 +1,5 @@
 import { useObserver } from '@formvk/reactive-react'
-import { useAdminSummary } from '@platform/admin-core'
+import { useSummary } from '@platform/admin-core'
 import { Button, List } from 'antd-mobile'
 
 import './style.less'
@@ -8,7 +8,7 @@ const prefixCls = 'vam-home-summary'
 
 /** 概览数据与刷新入口：订阅概览模型 */
 export function SummaryList() {
-  const summary = useAdminSummary()
+  const summary = useSummary()
 
   return useObserver(() => (
     <>

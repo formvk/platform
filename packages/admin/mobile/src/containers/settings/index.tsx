@@ -1,2 +1,3 @@
-export { AdminMobileSettingsPage } from './AdminMobileSettings'
-export type { AdminMobileSettingsPageProps } from './AdminMobileSettings'
+import { createLazy } from '@platform/hooks'
+
+export const SettingsContainer = createLazy(() => import('./Settings'))

@@ -1,1 +1,1 @@
-export * from './admin-summary'
+export * from './summary'

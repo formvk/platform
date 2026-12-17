@@ -1,2 +1,3 @@
-export { RegisterPage } from './Register'
-export type { RegisterPageProps } from './Register'
+import { createLazy } from '@platform/hooks'
+
+export const RegisterContainer = createLazy(() => import('./Register'))

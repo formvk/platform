@@ -8,14 +8,14 @@ const { Paragraph, Title } = Typography
 
 const prefixCls = 'vk-login'
 
-export interface LoginPageProps {
+export interface LoginProps {
   onBack?: () => void
   onSuccess?: () => void
   onRegister?: () => void
 }
 
 /** 登录聚合容器：卡片骨架 + 表单 widget + 跳转入口 */
-export function LoginPage(props: LoginPageProps) {
+export default function Login(props: LoginProps) {
   return (
     <main className={prefixCls}>
       <Card className={`${prefixCls}__card`}>

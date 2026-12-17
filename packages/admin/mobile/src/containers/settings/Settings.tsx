@@ -6,12 +6,12 @@ import './style.less'
 
 const prefixCls = 'vam-settings'
 
-export interface AdminMobileSettingsPageProps {
+export interface SettingsProps {
   onBack?: () => void
 }
 
 /** 配置后台移动端设置聚合容器 */
-export function AdminMobileSettingsPage(props: AdminMobileSettingsPageProps) {
+export default function Settings(props: SettingsProps) {
   return (
     <div className={prefixCls}>
       <NavBar onBack={props.onBack}>系统设置</NavBar>

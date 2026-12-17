@@ -6,12 +6,12 @@ import './style.less'
 
 const prefixCls = 'vkm-settings'
 
-export interface MobileSettingsPageProps {
+export interface SettingsProps {
   onBack?: () => void
 }
 
-/** 移动端设置聚合容器 */
-export function MobileSettingsPage(props: MobileSettingsPageProps) {
+/** 设置聚合容器 */
+export default function Settings(props: SettingsProps) {
   return (
     <div className={prefixCls}>
       <NavBar onBack={props.onBack}>设置</NavBar>

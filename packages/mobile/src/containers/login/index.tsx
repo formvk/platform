@@ -1,2 +1,3 @@
-export { MobileLoginPage } from './MobileLogin'
-export type { MobileLoginPageProps } from './MobileLogin'
+import { createLazy } from '@platform/hooks'
+
+export const LoginContainer = createLazy(() => import('./Login'))

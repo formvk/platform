@@ -7,14 +7,14 @@ import './style.less'
 
 const prefixCls = 'vkm-home'
 
-export interface MobileHomePageProps {
+export interface HomeProps {
   onEnter?: () => void
   onLogin?: () => void
   onRegister?: () => void
 }
 
-/** 移动端首页聚合容器：导航栏 + 两个卡片 widget + 下一步入口 */
-export function MobileHomePage(props: MobileHomePageProps) {
+/** 首页聚合容器：导航栏 + 两个卡片 widget + 下一步入口 */
+export default function Home(props: HomeProps) {
   return (
     <div className={prefixCls}>
       <NavBar backIcon={false}>Formvk Platform</NavBar>

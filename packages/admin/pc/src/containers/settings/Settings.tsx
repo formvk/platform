@@ -1,4 +1,4 @@
-import { adminNavItems } from '@platform/admin-core'
+import { navItems } from '@platform/admin-core'
 import { Button, Layout, Menu, Typography } from 'antd'
 
 import { SettingList } from './widgets'
@@ -10,14 +10,14 @@ const { Paragraph, Title } = Typography
 
 const prefixCls = 'va-settings'
 
-const menuItems = adminNavItems.map(item => ({ key: item.key, label: item.title }))
+const menuItems = navItems.map(item => ({ key: item.key, label: item.title }))
 
-export interface AdminSettingsPageProps {
+export interface SettingsProps {
   onBack?: () => void
 }
 
 /** 配置后台设置聚合容器 */
-export function AdminSettingsPage(props: AdminSettingsPageProps) {
+export default function Settings(props: SettingsProps) {
   return (
     <Layout className={prefixCls}>
       <Sider theme="light" width={208}>

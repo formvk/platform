@@ -21,6 +21,7 @@
     "@formvk/react": "catalog:",
     "@formvk/reactive-react": "catalog:",
     "@platform/admin-core": "workspace:*",
+    "@platform/hooks": "workspace:*",
     "antd": "catalog:",
     "react": "catalog:"
   }

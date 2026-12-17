@@ -8,12 +8,12 @@ const { Paragraph, Title } = Typography
 
 const prefixCls = 'vk-settings'
 
-export interface SettingsPageProps {
+export interface SettingsProps {
   onBack?: () => void
 }
 
 /** 设置聚合容器：头部 + 配置列表 widget + 返回入口 */
-export function SettingsPage(props: SettingsPageProps) {
+export default function Settings(props: SettingsProps) {
   return (
     <main className={prefixCls}>
       <header className={`${prefixCls}__header`}>

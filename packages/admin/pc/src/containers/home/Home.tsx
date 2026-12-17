@@ -1,4 +1,4 @@
-import { adminNavItems } from '@platform/admin-core'
+import { navItems } from '@platform/admin-core'
 import { Layout, Menu, Typography } from 'antd'
 
 import { SummaryPanel } from './widgets'
@@ -10,14 +10,14 @@ const { Paragraph, Title } = Typography
 
 const prefixCls = 'va-home'
 
-const menuItems = adminNavItems.map(item => ({ key: item.key, label: item.title }))
+const menuItems = navItems.map(item => ({ key: item.key, label: item.title }))
 
-export interface AdminHomePageProps {
+export interface HomeProps {
   onEnter?: () => void
 }
 
 /** 配置后台首页聚合容器：侧边栏骨架 + 概览 widget */
-export function AdminHomePage(props: AdminHomePageProps) {
+export default function Home(props: HomeProps) {
   return (
     <Layout className={prefixCls}>
       <Sider theme="light" width={208}>

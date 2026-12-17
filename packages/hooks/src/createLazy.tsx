@@ -5,7 +5,7 @@ const renderDefaultFallback = () => {
   return <div />
 }
 
-/*! #__NO_SIDE_EFFECTS__ */
+/*#__NO_SIDE_EFFECTS__*/
 export function createLazy<Props extends {}>(
   load: () => Promise<{ default: FC<Props> }>,
   renderFallback = renderDefaultFallback

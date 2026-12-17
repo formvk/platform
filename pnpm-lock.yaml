@@ -528,6 +528,9 @@ importers:
       '@platform/components':
         specifier: workspace:*
         version: link:../../components
+      '@platform/hooks':
+        specifier: workspace:*
+        version: link:../../hooks
       antd-mobile:
         specifier: 'catalog:'
         version: 5.43.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -549,6 +552,9 @@ importers:
       '@platform/admin-core':
         specifier: workspace:*
         version: link:../core
+      '@platform/hooks':
+        specifier: workspace:*
+        version: link:../../hooks
       antd:
         specifier: 'catalog:'
         version: 6.7.4(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -618,6 +624,9 @@ importers:
       '@platform/core':
         specifier: workspace:*
         version: link:../core
+      '@platform/hooks':
+        specifier: workspace:*
+        version: link:../hooks
       antd-mobile:
         specifier: 'catalog:'
         version: 5.43.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -642,6 +651,9 @@ importers:
       '@platform/core':
         specifier: workspace:*
         version: link:../core
+      '@platform/hooks':
+        specifier: workspace:*
+        version: link:../hooks
       antd:
         specifier: 'catalog:'
         version: 6.7.4(react-dom@19.3.1(react@19.3.1))(react@19.3.1)

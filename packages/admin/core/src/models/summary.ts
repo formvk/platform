@@ -1,10 +1,10 @@
 import { action, observable } from '@formvk/reactive'
 import type { AdminSummary } from '@platform/types'
 
-import { adminSummaryService } from '../services'
+import { summaryService } from '../services'
 
 /** 配置后台概览的业务模型，数据、加载态与错误都在模型里统一维护 */
-export class AdminSummaryModel {
+export class SummaryModel {
   @observable accessor data: AdminSummary | undefined
 
   @observable accessor loading = false
@@ -20,7 +20,7 @@ export class AdminSummaryModel {
     this.error = undefined
 
     try {
-      this.data = await adminSummaryService.get()
+      this.data = await summaryService.get()
     } catch (reason) {
       this.error = reason
     } finally {

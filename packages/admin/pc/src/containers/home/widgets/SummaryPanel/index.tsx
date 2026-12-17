@@ -1,5 +1,5 @@
 import { useObserver } from '@formvk/reactive-react'
-import { useAdminSummary } from '@platform/admin-core'
+import { useSummary } from '@platform/admin-core'
 import { Button, Card, Space, Statistic, Typography } from 'antd'
 
 import './style.less'
@@ -14,7 +14,7 @@ export interface SummaryPanelProps {
 
 /** 概览卡片与操作：订阅概览模型，数据与加载态都取自模型 */
 export function SummaryPanel(props: SummaryPanelProps) {
-  const summary = useAdminSummary()
+  const summary = useSummary()
 
   return useObserver(() => {
     const stats = [

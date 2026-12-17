@@ -8,14 +8,14 @@ const { Paragraph, Title } = Typography
 
 const prefixCls = 'vk-register'
 
-export interface RegisterPageProps {
+export interface RegisterProps {
   onBack?: () => void
   onSuccess?: () => void
   onLogin?: () => void
 }
 
 /** 注册聚合容器：卡片骨架 + 表单 widget + 跳转入口 */
-export function RegisterPage(props: RegisterPageProps) {
+export default function Register(props: RegisterProps) {
   return (
     <main className={prefixCls}>
       <Card className={`${prefixCls}__card`}>

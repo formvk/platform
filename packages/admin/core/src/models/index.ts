@@ -1,2 +1,2 @@
-export * from './admin-summary'
 export * from './root'
+export * from './summary'

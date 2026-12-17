@@ -1,4 +1,4 @@
-import { adminNavItems } from '@platform/admin-core'
+import { navItems } from '@platform/admin-core'
 import { IconArrowRight } from '@platform/components'
 import { List } from 'antd-mobile'
 
@@ -10,7 +10,7 @@ const prefixCls = 'vam-home-feature'
 export function FeatureList() {
   return (
     <List className={prefixCls} header="功能">
-      {adminNavItems.map(item => (
+      {navItems.map(item => (
         <List.Item key={item.key} extra={<IconArrowRight />}>
           {item.title}
         </List.Item>

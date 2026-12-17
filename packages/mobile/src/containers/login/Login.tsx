@@ -6,14 +6,14 @@ import './style.less'
 
 const prefixCls = 'vkm-login'
 
-export interface MobileLoginPageProps {
+export interface LoginProps {
   onBack?: () => void
   onSuccess?: () => void
   onRegister?: () => void
 }
 
-/** 移动端登录聚合容器 */
-export function MobileLoginPage(props: MobileLoginPageProps) {
+/** 登录聚合容器 */
+export default function Login(props: LoginProps) {
   return (
     <div className={prefixCls}>
       <NavBar onBack={props.onBack}>登录</NavBar>

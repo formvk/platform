@@ -1,2 +1,3 @@
-export { MobileHomePage } from './MobileHome'
-export type { MobileHomePageProps } from './MobileHome'
+import { createLazy } from '@platform/hooks'
+
+export const HomeContainer = createLazy(() => import('./Home'))

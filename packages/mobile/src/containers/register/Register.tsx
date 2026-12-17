@@ -6,14 +6,14 @@ import './style.less'
 
 const prefixCls = 'vkm-register'
 
-export interface MobileRegisterPageProps {
+export interface RegisterProps {
   onBack?: () => void
   onSuccess?: () => void
   onLogin?: () => void
 }
 
-/** 移动端注册聚合容器 */
-export function MobileRegisterPage(props: MobileRegisterPageProps) {
+/** 注册聚合容器 */
+export default function Register(props: RegisterProps) {
   return (
     <div className={prefixCls}>
       <NavBar onBack={props.onBack}>注册</NavBar>

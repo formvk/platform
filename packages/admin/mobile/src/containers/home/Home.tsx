@@ -6,12 +6,12 @@ import './style.less'
 
 const prefixCls = 'vam-home'
 
-export interface AdminMobileHomePageProps {
+export interface HomeProps {
   onEnter?: () => void
 }
 
 /** 配置后台移动端首页聚合容器 */
-export function AdminMobileHomePage(props: AdminMobileHomePageProps) {
+export default function Home(props: HomeProps) {
   return (
     <div className={prefixCls}>
       <NavBar backIcon={false}>Formvk Admin</NavBar>
