@@ -34,13 +34,12 @@ export class LifeModule {}
 test('启动期预热未注入的 provider，并按顺序执行 onModuleInit / onModuleDestroy', () => {
   const container = new Container()
   const app = new Hono()
-  const root = createRoot(app, '/api')
 
-  root.mount(LifeModule, container)
+  createRoot(app, '/api').mount(LifeModule, container)
 
   // EagerService 未被控制器注入，启动时也已构造并执行 onModuleInit
   expect(events).toEqual(['construct', 'init'])
 
-  root.unmount()
+  container.destroy()
   expect(events).toEqual(['construct', 'init', 'destroy'])
 })

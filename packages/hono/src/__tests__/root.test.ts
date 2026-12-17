@@ -1,81 +1,58 @@
 import { Hono } from 'hono'
+import type { Context } from 'hono'
 
-import { Controller, Get, Injectable, Module, createRoot } from '..'
+import { Controller, Get, Module, createRoot } from '..'
 
-const events: string[] = []
-
-@Injectable()
-export class RootService {
-  constructor() {
-    events.push('construct')
-  }
-
-  onModuleInit() {
-    events.push('init')
-  }
-
-  onModuleDestroy() {
-    events.push('destroy')
+interface TestEnv {
+  Variables: {
+    user: string
   }
 }
 
 @Controller('root-demo')
 export class RootDemoController {
   @Get()
-  index() {
-    return { ok: true }
+  index(context: Context<TestEnv>) {
+    return { user: context.get('user') }
   }
 }
 
-@Module({ providers: [RootService], controllers: [RootDemoController] })
+@Module({ controllers: [RootDemoController] })
 export class RootDemoModule {}
 
-test('unmount 后路由失效并触发 onModuleDestroy，重新 mount 可恢复', async () => {
-  events.length = 0
+test('路由直接挂在父应用上，父级中间件的上下文与响应头对控制器生效', async () => {
+  const app = new Hono<TestEnv>()
+  app.use('/api/*', async (context, next) => {
+    context.set('user', 'alice')
+    context.header('x-parent', 'yes')
+    await next()
+  })
 
-  const app = new Hono()
-  const root = createRoot(app, '/api')
-  root.mount(RootDemoModule)
+  createRoot(app, '/api').mount(RootDemoModule)
 
-  const before = await app.request('/api/root-demo')
-  expect(before.status).toBe(200)
-  await expect(before.json()).resolves.toEqual({ code: 0, message: 'ok', data: { ok: true } })
-  expect(events).toEqual(['construct', 'init'])
+  const response = await app.request('/api/root-demo')
 
-  root.unmount()
-  expect(events).toEqual(['construct', 'init', 'destroy'])
-
-  const after = await app.request('/api/root-demo')
-  expect(after.status).toBe(404)
-
-  // unmount 幂等
-  expect(() => root.unmount()).not.toThrow()
-
-  root.mount(RootDemoModule)
-  const remounted = await app.request('/api/root-demo')
-  expect(remounted.status).toBe(200)
-  expect(events).toEqual(['construct', 'init', 'destroy', 'construct', 'init'])
+  expect(response.status).toBe(200)
+  expect(response.headers.get('x-parent')).toBe('yes')
+  await expect(response.json()).resolves.toEqual({ code: 0, message: 'ok', data: { user: 'alice' } })
 })
 
-test('已挂载时再次 mount 报错，需先 unmount', () => {
+test('已挂载时再次 mount 报错', () => {
   const root = createRoot(new Hono(), '/api')
   root.mount(RootDemoModule)
 
-  expect(() => root.mount(RootDemoModule)).toThrow('已挂载模块，请先 unmount')
+  expect(() => root.mount(RootDemoModule)).toThrow('已挂载模块，不能重复 mount')
 })
 
-test('未命中的请求与非挂载路径交回父应用处理', async () => {
+test('根路由与父应用其他路由共存，未命中时由父应用返回 404', async () => {
   const app = new Hono()
-  const root = createRoot(app, '/api')
-  root.mount(RootDemoModule)
-  app.get('/api/fallback', context => context.text('fallback'))
+  createRoot(app, '/api').mount(RootDemoModule)
   app.get('/other', context => context.text('other'))
-
-  const fallback = await app.request('/api/fallback')
-  expect(fallback.status).toBe(200)
-  expect(await fallback.text()).toBe('fallback')
 
   const other = await app.request('/other')
   expect(other.status).toBe(200)
   expect(await other.text()).toBe('other')
+
+  const missing = await app.request('/api/missing')
+  expect(missing.status).toBe(404)
 })

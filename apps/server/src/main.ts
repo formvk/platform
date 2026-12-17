@@ -1,5 +1,5 @@
 import { serve } from '@hono/node-server'
-import { closeDb, createServerApp } from '@platform/server'
+import { Container, closeDb, createServerApp } from '@platform/server'
 import { migrateNodeDatabase } from '@platform/server/node'
 
 /**
@@ -9,7 +9,8 @@ import { migrateNodeDatabase } from '@platform/server/node'
 export async function start(): Promise<() => Promise<void>> {
   await migrateNodeDatabase()
 
-  const { app, root } = createServerApp()
+  const container = new Container()
+  const { app } = createServerApp(container)
   const port = Number(process.env.PORT ?? 3000)
 
   const server = serve({ fetch: app.fetch, port }, info => {
@@ -25,7 +26,7 @@ export async function start(): Promise<() => Promise<void>> {
       }
     })
 
-    root.unmount()
+    container.destroy()
     await closeDb()
   }
 }
