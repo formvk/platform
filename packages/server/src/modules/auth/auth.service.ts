@@ -3,8 +3,9 @@ import type { AuthSession, AuthUser } from '@platform/types'
 import type { Db } from 'server/db'
 import type { Clock } from 'server/lib/clock'
 import { ClockSymbol } from 'server/lib/clock'
+import { DEFAULT_DATA_SOURCE_ID } from 'server/lib/env'
 import { hashPassword, verifyPassword } from 'server/lib/password'
-import { SessionTokenSymbol } from 'server/lib/token'
+import { SessionTokenSymbol, formatSessionToken } from 'server/lib/token'
 
 import type { LoginInput, RegisterInput } from './auth.dto'
 import { AuthRepository } from './auth.repository'
@@ -24,7 +25,7 @@ export class AuthService {
   @Inject(SessionTokenSymbol)
   private readonly createToken!: () => string
 
-  async register(db: Db, input: RegisterInput): Promise<AuthSession> {
+  async register(db: Db, input: RegisterInput, dataSourceId = DEFAULT_DATA_SOURCE_ID): Promise<AuthSession> {
     if (await this.repository.findUserByEmail(db, input.email)) {
       throw new AppError('CONFLICT', '该邮箱已注册')
     }
@@ -35,10 +36,10 @@ export class AuthService {
       createdAt: this.clock.now().toISOString(),
     })
 
-    return this.issueSession(db, { id: user.id, email: user.email })
+    return this.issueSession(db, dataSourceId, { id: user.id, email: user.email })
   }
 
-  async login(db: Db, input: LoginInput): Promise<AuthSession> {
+  async login(db: Db, input: LoginInput, dataSourceId = DEFAULT_DATA_SOURCE_ID): Promise<AuthSession> {
     const user = await this.repository.findUserByEmail(db, input.email)
     const passwordMatches = user ? await verifyPassword(input.password, user.passwordHash) : false
 
@@ -46,7 +47,7 @@ export class AuthService {
       throw new AppError('UNAUTHORIZED', '邮箱或密码错误')
     }
 
-    return this.issueSession(db, { id: user.id, email: user.email })
+    return this.issueSession(db, dataSourceId, { id: user.id, email: user.email })
   }
 
   async getCurrentUser(db: Db, token: string | undefined): Promise<AuthUser> {
@@ -71,10 +72,10 @@ export class AuthService {
     }
   }
 
-  /** 登录与注册成功后签发会话，token 由调用方保存 */
-  private async issueSession(db: Db, user: AuthUser) {
+  /** 登录与注册成功后签发会话，token 绑定当前数据源并由调用方保存 */
+  private async issueSession(db: Db, dataSourceId: string, user: AuthUser) {
     const now = this.clock.now()
-    const token = this.createToken()
+    const token = formatSessionToken(dataSourceId, this.createToken())
     const expiresAt = new Date(now.getTime() + SESSION_TTL_MS).toISOString()
 
     await this.repository.createSession(db, {

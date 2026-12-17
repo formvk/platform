@@ -133,6 +133,29 @@ test('@Body 收到非法 JSON 时返回 400 与中文文案', async () => {
   await expect(response.json()).resolves.toEqual({ code: 400, message: '请求体不是合法的 JSON', data: null })
 })
 
+test('读取请求体时的非 JSON 语法错误不被伪装成非法 JSON，按 500 处理', async () => {
+  const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  const body = new ReadableStream({
+    start(controller) {
+      controller.error(new Error('connection aborted'))
+    },
+  })
+  const request = new Request('http://localhost/api/demo/create', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body,
+    duplex: 'half',
+  } as RequestInit)
+
+  try {
+    const response = await app.request(request)
+    expect(response.status).toBe(500)
+    await expect(response.json()).resolves.toEqual({ code: 500, message: '服务器内部错误', data: null })
+  } finally {
+    errorSpy.mockRestore()
+  }
+})
+
 test('方法级 @Use 只作用于自身路由，控制器级中间件同时生效', async () => {
   const scoped = await app.request('/api/demo/scoped')
 

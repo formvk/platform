@@ -45,7 +45,7 @@ test('注册写入用户与会话，密码以 PBKDF2 哈希存储', async () => 
   const session = await service.register(db, { email: 'jack@example.com', password: 'password123' })
 
   expect(session.user.email).toBe('jack@example.com')
-  expect(session.token).toBe('token-1')
+  expect(session.token).toBe('default.token-1')
   expect(session.expiresAt).toBe('2026-01-08T00:00:00.000Z')
 
   const result = await db.execute(sql`SELECT password_hash FROM users WHERE email = 'jack@example.com'`)
@@ -53,6 +53,13 @@ test('注册写入用户与会话，密码以 PBKDF2 哈希存储', async () => 
 
   expect(passwordHash.startsWith('pbkdf2$')).toBe(true)
   expect(passwordHash).not.toContain('password123')
+})
+
+test('会话 token 绑定签发时所在的数据源', async () => {
+  const session = await service.register(db, { email: 'tenant@example.com', password: 'password123' }, 'tenant-a')
+
+  expect(session.token).toBe('tenant-a.token-1')
+  await expect(service.getCurrentUser(db, session.token)).resolves.toEqual({ id: 1, email: 'tenant@example.com' })
 })
 
 test('重复邮箱注册抛 CONFLICT，且不会写入第二条用户', async () => {
@@ -72,7 +79,7 @@ test('登录成功签发新会话，密码错误抛 UNAUTHORIZED', async () => {
   await service.register(db, { email: 'jack@example.com', password: 'password123' })
 
   const session = await service.login(db, { email: 'jack@example.com', password: 'password123' })
-  expect(session.token).toBe('token-2')
+  expect(session.token).toBe('default.token-2')
 
   await expect(service.login(db, { email: 'jack@example.com', password: 'wrong-password' })).rejects.toBeInstanceOf(
     AppError

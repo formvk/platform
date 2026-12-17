@@ -36,6 +36,8 @@ export function createDb(dataDir?: string): Db {
 
 const dataSources = new Map<string, Db>()
 const opening = new Map<string, Promise<Db>>()
+/** 服务端允许按请求打开的数据源白名单：默认数据源始终允许，请求头不能凭空创建任意库 */
+const registeredDataSources = new Set<string>()
 let initializer: DataSourceInitializer | null = null
 
 /** 注册数据源初始化器：运行时（Node / 浏览器）各自把迁移挂在这里，新数据源首次打开时自动执行一次 */
@@ -43,24 +45,41 @@ export function setDataSourceInitializer(next: DataSourceInitializer | null): vo
   initializer = next
 }
 
-/** 登记一个已就绪的数据源（测试或外部托管连接）；传 null 只移除登记，不关闭连接 */
+/** 登记允许按请求懒打开的数据源（租户映射 / 部署配置）；默认数据源无需登记 */
+export function registerDataSource(dataSourceId: string): void {
+  assertValidDataSourceId(dataSourceId)
+  registeredDataSources.add(dataSourceId)
+}
+
+/** 数据源是否已登记（默认数据源始终视为已登记） */
+export function isDataSourceRegistered(dataSourceId: string): boolean {
+  return dataSourceId === DEFAULT_DATA_SOURCE_ID || registeredDataSources.has(dataSourceId)
+}
+
+/** 登记一个已就绪的数据源（测试或外部托管连接），同时加入允许打开的白名单；传 null 只移除登记，不关闭连接 */
 export function setDataSource(dataSourceId: string, db: Db | null): void {
   assertValidDataSourceId(dataSourceId)
 
   if (db === null) {
     dataSources.delete(dataSourceId)
+    registeredDataSources.delete(dataSourceId)
     return
   }
 
   dataSources.set(dataSourceId, db)
+  registeredDataSources.add(dataSourceId)
 }
 
 /**
  * 按请求解析数据源：已登记的连接直接复用，未登记的按运行时 dataDir 懒创建并跑一次初始化/迁移。
- * 并发请求同一个新数据源时共享同一个打开中的 Promise，避免重复打开同一个 PGlite 目录。
+ * 只允许打开已登记的数据源；并发请求同一个新数据源时共享同一个打开中的 Promise，避免重复打开同一个 PGlite 目录。
  */
 export function getDataSource(dataSourceId: string): Promise<Db> {
   assertValidDataSourceId(dataSourceId)
+
+  if (!isDataSourceRegistered(dataSourceId)) {
+    throw new Error(`[db] 数据源未注册：${dataSourceId}`)
+  }
 
   const ready = dataSources.get(dataSourceId)
   if (ready) {
@@ -118,6 +137,7 @@ export async function closeDb(): Promise<void> {
   const dbs = [...dataSources.values()]
   dataSources.clear()
   opening.clear()
+  registeredDataSources.clear()
 
   await Promise.all(dbs.map(db => db.$client.close().catch(() => undefined)))
 }

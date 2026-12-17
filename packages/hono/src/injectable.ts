@@ -23,12 +23,12 @@ export function Injectable(token?: Token) {
 }
 
 /** 字段注入：可传 Symbol，也可直接传类（如 AdminService）；环上某一方用 forwardRef 标记 */
-export function Inject<T>(target: Token | Ctor<T> | ForwardRef<T>) {
+export function Inject<T>(target: Token | Ctor<T> | ForwardRef<Token | Ctor<T>>) {
   return (_value: undefined, context: ClassFieldDecoratorContext): (() => T) => {
     // 类定义时把依赖写入类元数据（forwardRef 不解引用），启动期只校验模块图可达类的依赖
-    trackDependency(context.metadata, () => (isForwardRef(target) ? target.target() : target))
+    trackDependency(context.metadata, () => (isForwardRef<Token | Ctor<T>>(target) ? target.target() : target))
 
-    if (isForwardRef(target)) {
+    if (isForwardRef<Token | Ctor<T>>(target)) {
       // 字段首次访问可能发生在请求阶段，创建代理时就要捕获所属容器
       return () => createLazyProxy(target.target, currentContainer())
     }

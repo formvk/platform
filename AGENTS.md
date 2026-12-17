@@ -47,15 +47,15 @@ portal → 运行时通过模块联邦加载 apps/* 暴露的 ./App（不依赖 
 
 ```
 src/
-  app.ts                  装配 Hono：错误处理 + 全局数据源中间件 + createRoot 创建根路由并挂载模块，返回 { app, root }
+  app.ts                  装配 Hono：错误处理 + 全局数据源/权限中间件 + createRoot 创建根路由并挂载模块，返回 { app, root }
   index.ts                对外 barrel（apps/server 从这里取 createServerApp / closeDb 与类型）
   db/
-    index.ts              ⭐ 唯一 new PGlite / drizzle() 的地方；数据源注册中心按 dataSourceId 懒创建/复用 PGlite 并在首次打开跑迁移，closeDb() 释放全部，导出 Db
+    index.ts              ⭐ 唯一 new PGlite / drizzle() 的地方；数据源注册中心按 dataSourceId 懒创建/复用 PGlite（只允许默认或 registerDataSource/setDataSource 登记过的数据源）并在首次打开跑迁移，closeDb() 释放全部，导出 Db
     schema.ts             schema barrel（汇总各模块的 *.schema.ts）
     migrations/           drizzle-kit 生成的 SQL（一套迁移，Node 与浏览器共用）
   app.module.ts           根模块：注册全局值提供者（时钟、token 生成器）并引入各业务模块
   middleware/
-    data-source.ts        请求级数据源解析：按 x-data-source-id 解析 Db 并写入 context.db / context.dataSourceId
+    data-source.ts        请求级数据源解析与权限校验：登录/注册按 x-data-source-id 选已登记租户，其余请求从会话 token 绑定解析数据源并校验租户会话，写入 context.db / context.dataSourceId
   shared/                 context.ts（AppEnv / AppContext，context.get 带类型）
   lib/                    clock.ts、password.ts、token.ts、env.ts 等与框架无关的运行时工具
   node/                   Node 专用实现（migrations.ts：drizzle-orm/pglite/migrator）
@@ -88,7 +88,7 @@ src/
 - 控制器方法只返回业务数据（如 `return this.service.getSummary()`），`@platform/hono` 的挂载层统一包成 `{ code: 0, message: 'ok', data }` 并 `context.json()`，不要手写信封；需要非 200 状态码时在方法里 `context.status(201)`，挂载层会沿用该状态码。错误仍抛 `AppError`，由 `onError` 映射。
 - 中间件：`@Use(...middlewares)` 写在控制器上作用于该控制器全部路由，写在方法上只作用于该路由，执行顺序为「控制器级 → 方法级 → 路由处理函数」。全局中间件直接在 `app.ts` 里 `app.use('/api/*', ...)`（必须写在 `root.mount` 之前）。中间件里要用 service 时通过 `resolveFromContext(context, AuthService)` 取实例（不要用模块级 `resolveClass`，它在 `await` 之后会落到默认容器），不要在装饰器参数里 new；需要把数据交给控制器时用 `context.set('user', user)`，类型来自 `shared/context.ts` 的 `AppEnv`，控制器参数写 `AppContext`、用 `context.get('user')` 读取（鉴权见 `modules/auth/auth.middleware.ts`）。
 - 模块图与生命周期：`@Module({ imports })` 的每一项必须先用 `@Module` 声明；`root.mount` 从根模块（`createServerApp` 默认 `AppModule`）沿 `imports` 递归收集可达模块的 `providers / controllers / values`，只挂载可达模块的 `controllers`、只预热可达模块的 `providers`（没被注入的也会构造，暴露启动期错误）、只应用可达模块的 `values`；没被 import 的模块不会生效。预热完成后、注册路由前调用实例的 `onModuleInit()`；关闭时 `container.destroy()` 按创建逆序调用 `onModuleDestroy()`（只针对容器实例化的对象，`provide` 的外部实例不接管；单个钩子抛错时仍会继续清理其余实例并清空缓存，最终再抛错），`apps/server` 的关闭函数里在关闭 HTTP 服务后调用 `container.destroy()` 再 `closeDb()`。`root.mount` 任一步骤失败（校验、实例化、`onModuleInit`）时会清理已实例化容器并保持原有错误抛出，且失败前不会在 app 上留下已注册路由。
-- 启动期校验：`root.mount` 挂载前统一检查——`@Inject` 引用的类必须标记 `@Injectable` 且在**当前模块图**可达的 `providers` 中、非类依赖必须已在 `@Module.values` 或容器注册、循环依赖会报出依赖链、同一 `method + path` 在当前模块图内不允许重复注册、同一方法只能声明一个路由装饰器（类定义时即报错）、`@Body` / `@Query` / `@Use` 只能用于当前模块图可达 `@Controller` 的路由方法；`@Module` 在声明时校验 `imports` 均已用 `@Module` 声明、`providers` 带 `@Injectable`、`controllers` 带 `@Controller`。确需保留环路时，在环的一方写 `@Inject(forwardRef(() => Xxx))` 显式标记延迟注入（字段首次访问时才解析真实实例，类依赖与函数型 token 都可用），未用 `forwardRef` 的环仍会在启动时报错。
+- 启动期校验：`root.mount` 挂载前统一检查——`@Inject` 引用的类必须标记 `@Injectable` 且在**当前模块图**可达的 `providers` 中、非类依赖必须已在 `@Module.values` 或容器注册、循环依赖会报出依赖链、同一 `method + path` 在当前模块图内不允许重复注册、同一方法只能声明一个路由装饰器（类定义时即报错）、`@Body` / `@Query` / `@Use` 只能用于当前模块图可达 `@Controller` 的路由方法；`@Module` 在声明时校验普通 `imports` 均已用 `@Module` 声明、`providers` 带 `@Injectable`、`controllers` 带 `@Controller`。模块间循环引用用 `@Module({ imports: [forwardRef(() => XxxModule)] })` 延迟到 `collectModuleGraph` 阶段解析校验；依赖环路则在环的一方写 `@Inject(forwardRef(() => Xxx))` 显式延迟注入（字段首次访问时才解析真实实例，类依赖与函数型 token 都可用），未用 `forwardRef` 的环仍会在启动时报错。
 - 元数据隔离：`@Controller` / `@Injectable` / `@Inject` / `@Use` / 路由装饰器写下的元数据挂在类或方法自身上（类元数据随 SWC 装饰器 `context.metadata` 流转后归档到 `WeakMap`），`@Module` 声明也是 `WeakMap`；容器与校验只读取当前模块图可达的类和控制器，未挂载的模块/类不会影响其他 `root`，也不会被定义表长期强引用（`Symbol.for` 注册的全局 token 例外，走独立 Map 保证可查）。`@Inject` 依赖在 `@Injectable` / `@Controller` 类装饰器阶段归档到类上，校验不再扫描全局列表；未加入任何 `@Module` 的 `@Controller` 不会被挂载，也不做全局孤立报错。
 - 只有 `db/index.ts` 可以 import `@electric-sql/pglite` 与 `drizzle-orm/pglite`；`db` 层感知 SQL，其余层只看到记录结构。
 - 请求校验用 zod（`*.dto.ts`），错误统一抛 `@platform/hono` 的 `AppError`，由 `@platform/hono` 的 `errorHandler` 映射成 400 / 401 / 404 / 409；未命中路由与方法不匹配由 `notFoundHandler` 返回 `{ code: 404, message: '接口不存在', data: null }`（`createServerApp` 已注册 `app.notFound(notFoundHandler)`）。
@@ -101,7 +101,7 @@ src/
 - **分层与装饰器各守边界**：`controller → service → repository → db` 的分层始终保留；`@platform/hono` 只负责 HTTP 绑定（路由、入参、中间件、信封）与进程级 DI / 模块图，不再扩张成请求作用域 / 拦截器。`@Module` 只做 `providers / controllers / values` 声明，不加新语义。
 - **DI 只服务进程级依赖**：`provide` / `resolve` 只用于时钟、token 生成器、配置与无状态单例；请求级数据（当前用户、租户、数据源、事务）一律走 `AppEnv` + 中间件 `context.set`，不要塞进容器。
 - **动态数据域用 Hono 原生子应用**：表结构、外部数据源这类由运行期元数据驱动的域，写成 `createXxxRoutes(deps)` 返回 `Hono<AppEnv>`，在 `app.ts` 里用 `app.route('/api/xxx', ...)` 挂载（与 `root` 互不影响），依赖显式传参；不要为每张表生成 controller 或 repository。
-- **多数据源按请求解析，不放进容器**：`db/index.ts` 是数据源注册中心，`getDataSource(dataSourceId)` 按 `dataSourceId` 懒创建 / 复用 PGlite 连接（默认 `default`，其余数据源由 `resolveDataDir` 派生独立目录 / IndexedDB 名），新数据源首次打开时通过 `setDataSourceInitializer` 自动执行一次迁移；`AppEnv` 里带 `dataSourceId` 与 `db`，`app.ts` 的全局 `dataSourceMiddleware` 从 `x-data-source-id` 解析（缺省 `default`、校验 `[a-zA-Z0-9_-]{1,64}`）并写入 `context`；控制器用 `context.get('db')` 显式传给 service 与 repository（仓储方法接收 `Db`，不再在构造期默认 `getDb()`）。生产环境应改为从登录会话/租户映射解析数据源并鉴权，不要直接信任请求头；`setDataSource(id, db)` 用于测试或外部托管连接，`closeDb()` 关闭全部已打开数据源。
+- **多数据源按请求解析，不放进容器**：`db/index.ts` 是数据源注册中心，`getDataSource(dataSourceId)` 按 `dataSourceId` 懒创建 / 复用 PGlite 连接（默认 `default`，其余数据源由 `resolveDataDir` 派生独立目录 / IndexedDB 名），新数据源首次打开时通过 `setDataSourceInitializer` 自动执行一次迁移；只允许默认数据源及 `registerDataSource(id)` / `setDataSource(id, db)` 登记过的数据源，请求头不能凭空创建任意租户库。`AppEnv` 里带 `dataSourceId` 与 `db`，`app.ts` 的全局 `createDataSourceMiddleware` 负责请求级解析与权限校验：`/api/auth/login`、`/api/auth/register` 等未登录入口可按 `x-data-source-id`（缺省 `default`、校验 `[a-zA-Z0-9_-]{1,64}`）选择已登记租户；其余请求若携带会话 token，则数据源以 token 中绑定的标识为准（token 格式 `<dataSourceId>.<random>`，`x-data-source-id` 与之冲突返回 401），非默认数据源还会用 `AuthService.getCurrentUser(db, token)` 校验会话确实在该租户库有效后才写入 `context`；未携带 token 时只允许访问默认数据源，非默认数据源返回 401。控制器用 `context.get('db')` 显式传给 service 与 repository（仓储方法接收 `Db`，不再在构造期默认 `getDb()`）。`setDataSource(id, db)` 用于测试或外部托管连接，`closeDb()` 关闭全部已打开数据源。
 - **浏览器内服务仅作本地演示**：`VITE_LOCAL_SERVER=1` 的 PGlite + Hono 用于本地与静态站演示，表规模与首次迁移耗时不适合生产；生产走 `apps/server`，两端只共享 `packages/server` 的分层与业务代码。
 
 ## 前端包目录结构
@@ -291,7 +291,7 @@ pnpm build           # 构建服务端、入口与四个前端
 ### 登录注册
 
 - 只有 PC 与移动端提供登录注册页（`packages/{pc,mobile}/src/containers/{login,register}`），配置后台两端不接入。
-- 接口：`POST /platform/api/auth/register`（201）、`POST /platform/api/auth/login`、`GET /platform/api/auth/me`、`POST /platform/api/auth/logout`；登录态用服务端 session token，前端通过 `Authorization: Bearer <token>` 回传，token 存 `localStorage`（键 `platform.auth.token`）。`GET /auth/me` 用方法级 `@Use(authMiddleware)` 校验 token 并写入 `context.user`，控制器直接返回该用户。
+- 接口：`POST /platform/api/auth/register`（201）、`POST /platform/api/auth/login`、`GET /platform/api/auth/me`、`POST /platform/api/auth/logout`；登录态用服务端 session token，token 格式为 `<dataSourceId>.<随机串>`（绑定签发时的数据源，兼容旧版无前缀 token 按 `default` 解析），前端通过 `Authorization: Bearer <token>` 回传，token 存 `localStorage`（键 `platform.auth.token`）。`GET /auth/me` 用方法级 `@Use(authMiddleware)` 校验 token 并写入 `context.user`，控制器直接返回该用户。
 - 密码哈希用 Web Crypto 的 PBKDF2-SHA256（禁止 import `node:crypto`），存储格式为 `pbkdf2$<迭代次数>$<盐 hex>$<哈希 hex>`；session 表保存 token 与 7 天有效期，过期由 `GET /auth/me` 与登录态读取自然失效。
 - 业务错误统一抛 `AppError`（`INVALID_INPUT` / `UNAUTHORIZED` / `CONFLICT` / `NOT_FOUND`），由 `app.onError`（`@platform/hono` 的 `errorHandler`）映射为 400 / 401 / 409 / 404，响应体为 `fail(status, message)` 的 `{ code, message, data: null }`。
 - 前端登录态与接口封装在 `@platform/core` 的 `services/auth.ts`（`AuthService`）、`shared/auth.ts`（token 存储）与 `hooks/use-auth.ts`，页面只拿 `onSuccess` / `onBack` / `onLogin` / `onRegister` 回调，不直接依赖路由。

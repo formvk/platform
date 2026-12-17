@@ -105,7 +105,7 @@ test('注册返回 201，邮箱被归一，重复注册返回 409', async () => 
   expect(response.status).toBe(201)
   expect(body.code).toBe(0)
   expect(body.data.user.email).toBe('race@example.com')
-  expect(body.data.token).toHaveLength(64)
+  expect(body.data.token).toMatch(/^default\.[0-9a-f]{64}$/)
 
   const duplicated = await postJson('/api/auth/register', { email: 'race@example.com', password: 'password123' })
   expect(duplicated.status).toBe(409)
@@ -169,12 +169,14 @@ test('GET /api/admin/stats 读取迁移种入的概览数据', async () => {
   })
 })
 
-test('按请求头 x-data-source-id 切换数据源，用户数据与鉴权相互隔离', async () => {
+test('数据源由会话 token 绑定，非默认数据源需要有效会话', async () => {
   const tenantDb = createDb()
   await migrate(tenantDb, { migrationsFolder: MIGRATIONS_FOLDER })
   setDataSource('tenant-a', tenantDb)
 
   try {
+    const defaultSession = await register('default-cross@example.com')
+
     const tenantRegister = await app.request('/api/auth/register', {
       method: 'POST',
       headers: {
@@ -186,6 +188,7 @@ test('按请求头 x-data-source-id 切换数据源，用户数据与鉴权相�
 
     expect(tenantRegister.status).toBe(201)
     const tenantBody = (await tenantRegister.json()) as ApiResponse<AuthSession>
+    expect(tenantBody.data.token).toMatch(/^tenant-a\.[0-9a-f]{64}$/)
 
     // 默认数据源看不到租户数据，登录失败
     const defaultLogin = await postJson('/api/auth/login', {
@@ -194,12 +197,9 @@ test('按请求头 x-data-source-id 切换数据源，用户数据与鉴权相�
     })
     expect(defaultLogin.status).toBe(401)
 
-    // 租户签发的 token 只在租户数据源生效
+    // 租户 token 自带数据源绑定，无需再传请求头
     const tenantMe = await app.request('/api/auth/me', {
-      headers: {
-        authorization: `Bearer ${tenantBody.data.token}`,
-        'x-data-source-id': 'tenant-a',
-      },
+      headers: { authorization: `Bearer ${tenantBody.data.token}` },
     })
     expect(tenantMe.status).toBe(200)
     await expect(tenantMe.json()).resolves.toEqual({
@@ -208,14 +208,47 @@ test('按请求头 x-data-source-id 切换数据源，用户数据与鉴权相�
       data: { id: tenantBody.data.user.id, email: 'tenant@example.com' },
     })
 
-    const defaultMe = await app.request('/api/auth/me', {
-      headers: { authorization: `Bearer ${tenantBody.data.token}` },
+    // 请求头与会话绑定的数据源不一致时拒绝访问
+    const mismatched = await app.request('/api/auth/me', {
+      headers: {
+        authorization: `Bearer ${defaultSession.token}`,
+        'x-data-source-id': 'tenant-a',
+      },
     })
-    expect(defaultMe.status).toBe(401)
+    expect(mismatched.status).toBe(401)
+    await expect(mismatched.json()).resolves.toEqual({
+      code: 401,
+      message: '数据源标识与登录会话不一致',
+      data: null,
+    })
 
-    // 每个数据源独立跑迁移，种子数据同样独立存在
-    const tenantStats = await app.request('/api/admin/stats', {
+    // 仅伪造租户前缀的 token 会因租户库中会话校验失败被拒绝
+    const forged = await app.request('/api/admin/stats', {
+      headers: {
+        authorization: `Bearer tenant-a.${'0'.repeat(64)}`,
+      },
+    })
+    expect(forged.status).toBe(401)
+    await expect(forged.json()).resolves.toEqual({
+      code: 401,
+      message: '登录状态已失效，请重新登录',
+      data: null,
+    })
+
+    // 未登录不能通过请求头访问非默认数据源
+    const anonymousStats = await app.request('/api/admin/stats', {
       headers: { 'x-data-source-id': 'tenant-a' },
+    })
+    expect(anonymousStats.status).toBe(401)
+    await expect(anonymousStats.json()).resolves.toEqual({
+      code: 401,
+      message: '访问该数据源需要登录',
+      data: null,
+    })
+
+    // 每个数据源独立跑迁移，租户会话可读取租户统计
+    const tenantStats = await app.request('/api/admin/stats', {
+      headers: { authorization: `Bearer ${tenantBody.data.token}` },
     })
     expect(tenantStats.status).toBe(200)
     await expect(tenantStats.json()).resolves.toMatchObject({ data: { users: 128 } })
@@ -234,6 +267,24 @@ test('非法数据源标识返回 400 统一信封', async () => {
   await expect(response.json()).resolves.toEqual({
     code: 400,
     message: '数据源标识不合法：仅支持字母、数字、下划线和连字符，最长 64 位',
+    data: null,
+  })
+})
+
+test('未登记的数据源请求头返回 400', async () => {
+  const response = await app.request('/api/auth/login', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-data-source-id': 'tenant-unknown',
+    },
+    body: JSON.stringify({ email: 'nobody@example.com', password: 'password123' }),
+  })
+
+  expect(response.status).toBe(400)
+  await expect(response.json()).resolves.toEqual({
+    code: 400,
+    message: '数据源不存在或未启用',
     data: null,
   })
 })

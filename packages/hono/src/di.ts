@@ -10,8 +10,11 @@ export interface ValueProvider {
 }
 
 export interface ModuleOptions {
-  /** 显式引入的子模块，必须先用 @Module 声明（校验模块图是否漏引） */
-  imports?: Ctor<unknown>[]
+  /**
+   * 显式引入的子模块，必须先用 @Module 声明（校验模块图是否漏引）。
+   * 模块间循环引用可用 forwardRef(() => XxxModule) 延迟到模块图收集阶段解析校验。
+   */
+  imports?: ModuleImport[]
   /** 模块内可注入的类，需先用 @Injectable 标记，也是启动预热的范围 */
   providers?: Ctor<unknown>[]
   /** HTTP 适配层，用 @Controller 声明即可，不需要 @Injectable */
@@ -37,19 +40,22 @@ export interface ModuleGraph {
   values: ValueProvider[]
 }
 
-/** 显式延迟解析的依赖引用：用来打破循环依赖，用法类似 Nest 的 forwardRef */
+/** 显式延迟解析的引用：用来打破循环依赖（@Inject 字段或 @Module imports），用法类似 Nest 的 forwardRef */
 export interface ForwardRef<T> {
   readonly __forwardRef: true
-  readonly target: () => Token | Ctor<T>
+  readonly target: () => T
 }
 
-/** 包一层延迟引用：装饰器求值时不解引用，字段首次访问时才解析真实实例 */
-export function forwardRef<T>(target: () => Token | Ctor<T>): ForwardRef<T> {
+/** 延迟引用的模块项（普通模块类或 forwardRef(() => XxxModule)） */
+export type ModuleImport = Ctor<unknown> | ForwardRef<Ctor<unknown>>
+
+/** 包一层延迟引用：装饰器求值时不解引用，字段首次访问或收集模块图时才求值 */
+export function forwardRef<T>(target: () => T): ForwardRef<T> {
   return { __forwardRef: true, target }
 }
 
 /** 判断是否为 forwardRef 包装 */
-export function isForwardRef<T>(value: Token | Ctor<T> | ForwardRef<T>): value is ForwardRef<T> {
+export function isForwardRef<T = unknown>(value: unknown): value is ForwardRef<T> {
   return typeof value === 'object' && value !== null && '__forwardRef' in value
 }
 
@@ -163,7 +169,13 @@ export function collectModuleGraph(root: Ctor<unknown>): ModuleGraph {
     visited.add(moduleClass)
 
     for (const imported of options.imports ?? []) {
-      visit(imported)
+      const target = isForwardRef<Ctor<unknown>>(imported) ? imported.target() : imported
+
+      if (typeof target !== 'function') {
+        throw new Error('[di] imports 中存在不是模块类的值（检查模块图 imports）')
+      }
+
+      visit(target)
     }
 
     for (const provider of options.providers ?? []) {

@@ -16,13 +16,13 @@ export class AuthController {
   @Body(registerDto)
   register(input: RegisterInput, context: AppContext) {
     context.status(201)
-    return this.service.register(context.get('db'), input)
+    return this.service.register(context.get('db'), input, context.get('dataSourceId'))
   }
 
   @Post('login')
   @Body(loginDto)
   login(input: LoginInput, context: AppContext) {
-    return this.service.login(context.get('db'), input)
+    return this.service.login(context.get('db'), input, context.get('dataSourceId'))
   }
 
   /** 当前用户由 authMiddleware 校验 token 后写入 context，这里直接读取 */

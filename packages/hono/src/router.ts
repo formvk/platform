@@ -96,12 +96,16 @@ export function Use(...middlewares: MiddlewareHandler[]) {
   }
 }
 
-/** 请求体缺失或不是合法 JSON 时直接报中文错误，避免 zod 输出英文默认文案 */
+/** 请求体缺失或不是合法 JSON 时直接报中文错误；读取过程本身出错（如客户端中断）不伪装成 JSON 格式错误 */
 async function readJson(context: Context): Promise<unknown> {
   try {
     return await context.req.json()
-  } catch {
-    throw new AppError('INVALID_INPUT', '请求体不是合法的 JSON')
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      throw new AppError('INVALID_INPUT', '请求体不是合法的 JSON')
+    }
+
+    throw error
   }
 }
 
