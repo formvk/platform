@@ -1,5 +1,8 @@
+import { SchemaForm, Submit } from '@formvk/antd'
+import { createForm, createSchema } from '@formvk/react'
 import { useAuth } from '@platform/core'
-import { Alert, Button, Form, Input } from 'antd'
+import { Alert } from 'antd'
+import { f } from 'pc/forms'
 import { useState } from 'react'
 
 import './style.less'
@@ -12,18 +15,51 @@ interface RegisterFormValues {
   confirmPassword: string
 }
 
+const schema = createSchema<RegisterFormValues>({
+  email: f.Input({
+    title: '邮箱',
+    required: true,
+    format: 'email',
+    componentProps: { autoComplete: 'email', placeholder: 'you@example.com' },
+  }),
+  password: f.Password({
+    title: '密码',
+    required: true,
+    minLength: 8,
+    componentProps: { autoComplete: 'new-password', placeholder: '至少 8 位', checkStrength: false },
+  }),
+  confirmPassword: f.Password({
+    title: '确认密码',
+    required: true,
+    validator(value, _rule, ctx) {
+      if (value && value !== ctx.form.values.password) {
+        return '两次输入的密码不一致'
+      }
+    },
+    // 密码变化时重新校验确认密码，对应 antd 的 dependencies
+    reactions: [
+      field => {
+        const password = field.query('.password').value()
+        if (field.value || password) {
+          field.validate().catch(() => {})
+        }
+      },
+    ],
+    componentProps: { autoComplete: 'new-password', placeholder: '请再次输入密码', checkStrength: false },
+  }),
+})
+
 export interface RegisterFormProps {
   onSuccess?: () => void
 }
 
-/** 注册表单：提交走登录态模型，成功后交给容器跳转 */
+/** 注册表单：schema 驱动字段与校验，提交走登录态模型，成功后交给容器跳转 */
 export function RegisterForm(props: RegisterFormProps) {
   const auth = useAuth()
+  const [form] = useState(() => createForm<RegisterFormValues>())
   const [error, setError] = useState<string>()
-  const [submitting, setSubmitting] = useState(false)
 
-  const handleFinish = async (values: RegisterFormValues) => {
-    setSubmitting(true)
+  const handleSubmit = async (values: RegisterFormValues) => {
     setError(undefined)
 
     try {
@@ -31,57 +67,13 @@ export function RegisterForm(props: RegisterFormProps) {
       props.onSuccess?.()
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : '注册失败，请稍后重试')
-    } finally {
-      setSubmitting(false)
     }
   }
 
   return (
-    <Form<RegisterFormValues> layout="vertical" requiredMark={false} onFinish={handleFinish}>
-      <Form.Item
-        label="邮箱"
-        name="email"
-        rules={[
-          { required: true, message: '请输入邮箱' },
-          { type: 'email', message: '请输入有效的邮箱地址' },
-        ]}
-      >
-        <Input autoComplete="email" placeholder="you@example.com" />
-      </Form.Item>
-      <Form.Item
-        label="密码"
-        name="password"
-        rules={[
-          { required: true, message: '请输入密码' },
-          { min: 8, message: '密码至少 8 位' },
-        ]}
-      >
-        <Input.Password autoComplete="new-password" placeholder="至少 8 位" />
-      </Form.Item>
-      <Form.Item
-        label="确认密码"
-        name="confirmPassword"
-        dependencies={['password']}
-        rules={[
-          { required: true, message: '请再次输入密码' },
-          ({ getFieldValue }) => ({
-            validator(_, value) {
-              if (!value || getFieldValue('password') === value) {
-                return Promise.resolve()
-              }
-              return Promise.reject(new Error('两次输入的密码不一致'))
-            },
-          }),
-        ]}
-      >
-        <Input.Password autoComplete="new-password" placeholder="请再次输入密码" />
-      </Form.Item>
-
+    <SchemaForm form={form} schema={schema} layout="vertical" requiredMark={false} onAutoSubmit={handleSubmit}>
       {error ? <Alert className={`${prefixCls}__error`} type="error" showIcon message={error} /> : null}
-
-      <Button type="primary" htmlType="submit" block loading={submitting}>
-        注册
-      </Button>
-    </Form>
+      <Submit block>注册</Submit>
+    </SchemaForm>
   )
 }
