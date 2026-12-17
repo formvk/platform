@@ -1,4 +1,5 @@
 import { Controller, Get, Inject } from '@platform/hono'
+import type { AppContext } from 'server/shared/context'
 
 import { AdminService } from './admin.service'
 
@@ -9,7 +10,7 @@ export class AdminController {
   private readonly service!: AdminService
 
   @Get('stats')
-  stats() {
-    return this.service.getSummary()
+  stats(context: AppContext) {
+    return this.service.getSummary(context.get('db'))
   }
 }

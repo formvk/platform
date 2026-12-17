@@ -3,6 +3,7 @@ import { Container, createRoot, errorHandler } from '@platform/hono'
 import { Hono } from 'hono'
 
 import { AppModule } from './app.module'
+import { dataSourceMiddleware } from './middleware/data-source'
 import type { AppEnv } from './shared/context'
 
 /**
@@ -15,6 +16,8 @@ export function createServerApp(container: Container = new Container(), rootModu
   const app = new Hono<AppEnv>()
 
   app.onError(errorHandler)
+  // 请求级数据源解析必须挂在 root.mount 之前，保证所有挂载路由都先拿到 context.db
+  app.use('/api/*', dataSourceMiddleware)
 
   const root = createRoot(app, '/api')
   root.mount(rootModule, container)

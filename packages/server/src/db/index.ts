@@ -2,8 +2,10 @@ import { PGlite } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/pglite'
 import type { PgliteDatabase } from 'drizzle-orm/pglite'
 
-import { resolveDataDir } from '../lib/env'
+import { DEFAULT_DATA_SOURCE_ID, resolveDataDir } from '../lib/env'
 import * as schema from './schema'
+
+export { DEFAULT_DATA_SOURCE_ID }
 
 /**
  * 两端共用的 Drizzle 实例类型。
@@ -11,30 +13,111 @@ import * as schema from './schema'
  */
 export type Db = PgliteDatabase<typeof schema> & { $client: PGlite }
 
+/** 新数据源首次打开时执行的初始化（Node / 浏览器各自注册自己的迁移实现） */
+export type DataSourceInitializer = (db: Db) => Promise<void> | void
+
+const DATA_SOURCE_ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/
+
+/** 数据源标识同时用于拼接 Node 目录与 IndexedDB 名，必须限制字符集防路径穿越 */
+export function isValidDataSourceId(dataSourceId: string): boolean {
+  return DATA_SOURCE_ID_PATTERN.test(dataSourceId)
+}
+
+function assertValidDataSourceId(dataSourceId: string): void {
+  if (!isValidDataSourceId(dataSourceId)) {
+    throw new Error(`[db] 数据源标识不合法：${dataSourceId}`)
+  }
+}
+
 /** 创建 PGlite 并包成 Drizzle；不传 dataDir 时使用内存库，供测试使用 */
 export function createDb(dataDir?: string): Db {
   return drizzle(new PGlite(dataDir), { schema })
 }
 
-let cached: Db | null = null
+const dataSources = new Map<string, Db>()
+const opening = new Map<string, Promise<Db>>()
+let initializer: DataSourceInitializer | null = null
 
-/** 全局唯一数据库入口：禁止在其他文件里直接 new PGlite */
-export function getDb(): Db {
-  cached ??= createDb(resolveDataDir())
-  return cached
+/** 注册数据源初始化器：运行时（Node / 浏览器）各自把迁移挂在这里，新数据源首次打开时自动执行一次 */
+export function setDataSourceInitializer(next: DataSourceInitializer | null): void {
+  initializer = next
 }
 
-/** 替换或清空单例，仅供测试隔离使用 */
-export function setDb(db: Db | null): void {
-  cached = db
-}
+/** 登记一个已就绪的数据源（测试或外部托管连接）；传 null 只移除登记，不关闭连接 */
+export function setDataSource(dataSourceId: string, db: Db | null): void {
+  assertValidDataSourceId(dataSourceId)
 
-/** 关闭并清空单例：dev 热重载时先释放数据目录，避免新旧实例同时占用同一个 PGlite */
-export async function closeDb(): Promise<void> {
-  const db = cached
-  cached = null
-
-  if (db) {
-    await db.$client.close()
+  if (db === null) {
+    dataSources.delete(dataSourceId)
+    return
   }
+
+  dataSources.set(dataSourceId, db)
+}
+
+/**
+ * 按请求解析数据源：已登记的连接直接复用，未登记的按运行时 dataDir 懒创建并跑一次初始化/迁移。
+ * 并发请求同一个新数据源时共享同一个打开中的 Promise，避免重复打开同一个 PGlite 目录。
+ */
+export function getDataSource(dataSourceId: string): Promise<Db> {
+  assertValidDataSourceId(dataSourceId)
+
+  const ready = dataSources.get(dataSourceId)
+  if (ready) {
+    return Promise.resolve(ready)
+  }
+
+  const pending = opening.get(dataSourceId)
+  if (pending) {
+    return pending
+  }
+
+  const promise = openDataSource(dataSourceId).finally(() => {
+    opening.delete(dataSourceId)
+  })
+
+  opening.set(dataSourceId, promise)
+  return promise
+}
+
+async function openDataSource(dataSourceId: string): Promise<Db> {
+  const db = createDb(resolveDataDir(dataSourceId))
+
+  try {
+    if (initializer) {
+      await initializer(db)
+    }
+
+    dataSources.set(dataSourceId, db)
+    return db
+  } catch (error) {
+    await db.$client.close().catch(() => undefined)
+    throw error
+  }
+}
+
+/** 同步取默认数据源：兼容旧调用，不触发初始化器；运行时请统一用 getDataSource() */
+export function getDb(): Db {
+  const ready = dataSources.get(DEFAULT_DATA_SOURCE_ID)
+  if (ready) {
+    return ready
+  }
+
+  const db = createDb(resolveDataDir(DEFAULT_DATA_SOURCE_ID))
+  dataSources.set(DEFAULT_DATA_SOURCE_ID, db)
+  return db
+}
+
+/** 替换或清空默认数据源，仅供测试隔离使用 */
+export function setDb(db: Db | null): void {
+  setDataSource(DEFAULT_DATA_SOURCE_ID, db)
+}
+
+/** 关闭并清空全部数据源：Node 关闭 / dev 热重载时释放所有 PGlite 数据目录 */
+export async function closeDb(): Promise<void> {
+  const dbs = [...dataSources.values()]
+  dataSources.clear()
+  opening.clear()
+
+  await Promise.all(dbs.map(db => db.$client.close().catch(() => undefined)))
 }

@@ -30,8 +30,8 @@ beforeEach(async () => {
   now = new Date('2026-01-01T00:00:00.000Z')
   tokenSeed = 0
 
-  // 测试不启动模块，直接覆盖容器里的依赖：内存库 + 可控时钟 + 自增 token
-  provide(AuthRepository, new AuthRepository(db))
+  // 测试不启动模块，直接覆盖容器里的依赖：可控时钟 + 自增 token；Db 在调用 service 方法时显式传入
+  provide(AuthRepository, new AuthRepository())
   provide(ClockSymbol, { now: () => now })
   provide(SessionTokenSymbol, () => {
     tokenSeed += 1
@@ -42,7 +42,7 @@ beforeEach(async () => {
 })
 
 test('注册写入用户与会话，密码以 PBKDF2 哈希存储', async () => {
-  const session = await service.register({ email: 'jack@example.com', password: 'password123' })
+  const session = await service.register(db, { email: 'jack@example.com', password: 'password123' })
 
   expect(session.user.email).toBe('jack@example.com')
   expect(session.token).toBe('token-1')
@@ -56,9 +56,9 @@ test('注册写入用户与会话，密码以 PBKDF2 哈希存储', async () => 
 })
 
 test('重复邮箱注册抛 CONFLICT，且不会写入第二条用户', async () => {
-  await service.register({ email: 'jack@example.com', password: 'password123' })
+  await service.register(db, { email: 'jack@example.com', password: 'password123' })
 
-  await expect(service.register({ email: 'jack@example.com', password: 'password123' })).rejects.toMatchObject({
+  await expect(service.register(db, { email: 'jack@example.com', password: 'password123' })).rejects.toMatchObject({
     name: 'AppError',
     code: 'CONFLICT',
     message: '该邮箱已注册',
@@ -69,39 +69,39 @@ test('重复邮箱注册抛 CONFLICT，且不会写入第二条用户', async ()
 })
 
 test('登录成功签发新会话，密码错误抛 UNAUTHORIZED', async () => {
-  await service.register({ email: 'jack@example.com', password: 'password123' })
+  await service.register(db, { email: 'jack@example.com', password: 'password123' })
 
-  const session = await service.login({ email: 'jack@example.com', password: 'password123' })
+  const session = await service.login(db, { email: 'jack@example.com', password: 'password123' })
   expect(session.token).toBe('token-2')
 
-  await expect(service.login({ email: 'jack@example.com', password: 'wrong-password' })).rejects.toBeInstanceOf(
+  await expect(service.login(db, { email: 'jack@example.com', password: 'wrong-password' })).rejects.toBeInstanceOf(
     AppError
   )
-  await expect(service.login({ email: 'nobody@example.com', password: 'password123' })).rejects.toMatchObject({
+  await expect(service.login(db, { email: 'nobody@example.com', password: 'password123' })).rejects.toMatchObject({
     code: 'UNAUTHORIZED',
     message: '邮箱或密码错误',
   })
 })
 
 test('getCurrentUser 校验会话有效期，过期后抛 UNAUTHORIZED', async () => {
-  const session = await service.register({ email: 'jack@example.com', password: 'password123' })
+  const session = await service.register(db, { email: 'jack@example.com', password: 'password123' })
 
-  await expect(service.getCurrentUser(session.token)).resolves.toEqual({ id: 1, email: 'jack@example.com' })
-  await expect(service.getCurrentUser(undefined)).rejects.toMatchObject({ message: '请先登录' })
+  await expect(service.getCurrentUser(db, session.token)).resolves.toEqual({ id: 1, email: 'jack@example.com' })
+  await expect(service.getCurrentUser(db, undefined)).rejects.toMatchObject({ message: '请先登录' })
 
   // 会话有效期 7 天，往后挪 8 天即过期
   now = new Date('2026-01-09T00:00:00.000Z')
-  await expect(service.getCurrentUser(session.token)).rejects.toMatchObject({
+  await expect(service.getCurrentUser(db, session.token)).rejects.toMatchObject({
     message: '登录状态已失效，请重新登录',
   })
 })
 
 test('logout 删除会话，重复退出与空 token 都不报错', async () => {
-  const session = await service.register({ email: 'jack@example.com', password: 'password123' })
+  const session = await service.register(db, { email: 'jack@example.com', password: 'password123' })
 
-  await service.logout(session.token)
-  await expect(service.getCurrentUser(session.token)).rejects.toMatchObject({ code: 'UNAUTHORIZED' })
+  await service.logout(db, session.token)
+  await expect(service.getCurrentUser(db, session.token)).rejects.toMatchObject({ code: 'UNAUTHORIZED' })
 
-  await expect(service.logout(session.token)).resolves.toBeUndefined()
-  await expect(service.logout(undefined)).resolves.toBeUndefined()
+  await expect(service.logout(db, session.token)).resolves.toBeUndefined()
+  await expect(service.logout(db, undefined)).resolves.toBeUndefined()
 })

@@ -8,7 +8,7 @@ import { z } from 'zod'
 
 import { createServerApp } from '../app'
 import { AppModule } from '../app.module'
-import { createDb, setDb } from '../db'
+import { createDb, setDataSource, setDb } from '../db'
 
 /** 用内存 PGlite 跑真实迁移，覆盖 dto 校验、service、仓储与错误映射 */
 const MIGRATIONS_FOLDER = join(import.meta.dirname, '..', 'db', 'migrations')
@@ -166,6 +166,75 @@ test('GET /api/admin/stats 读取迁移种入的概览数据', async () => {
     code: 0,
     message: 'ok',
     data: { users: 128, forms: 36, submissions: 12048 },
+  })
+})
+
+test('按请求头 x-data-source-id 切换数据源，用户数据与鉴权相互隔离', async () => {
+  const tenantDb = createDb()
+  await migrate(tenantDb, { migrationsFolder: MIGRATIONS_FOLDER })
+  setDataSource('tenant-a', tenantDb)
+
+  try {
+    const tenantRegister = await app.request('/api/auth/register', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-data-source-id': 'tenant-a',
+      },
+      body: JSON.stringify({ email: 'tenant@example.com', password: 'password123' }),
+    })
+
+    expect(tenantRegister.status).toBe(201)
+    const tenantBody = (await tenantRegister.json()) as ApiResponse<AuthSession>
+
+    // 默认数据源看不到租户数据，登录失败
+    const defaultLogin = await postJson('/api/auth/login', {
+      email: 'tenant@example.com',
+      password: 'password123',
+    })
+    expect(defaultLogin.status).toBe(401)
+
+    // 租户签发的 token 只在租户数据源生效
+    const tenantMe = await app.request('/api/auth/me', {
+      headers: {
+        authorization: `Bearer ${tenantBody.data.token}`,
+        'x-data-source-id': 'tenant-a',
+      },
+    })
+    expect(tenantMe.status).toBe(200)
+    await expect(tenantMe.json()).resolves.toEqual({
+      code: 0,
+      message: 'ok',
+      data: { id: tenantBody.data.user.id, email: 'tenant@example.com' },
+    })
+
+    const defaultMe = await app.request('/api/auth/me', {
+      headers: { authorization: `Bearer ${tenantBody.data.token}` },
+    })
+    expect(defaultMe.status).toBe(401)
+
+    // 每个数据源独立跑迁移，种子数据同样独立存在
+    const tenantStats = await app.request('/api/admin/stats', {
+      headers: { 'x-data-source-id': 'tenant-a' },
+    })
+    expect(tenantStats.status).toBe(200)
+    await expect(tenantStats.json()).resolves.toMatchObject({ data: { users: 128 } })
+  } finally {
+    setDataSource('tenant-a', null)
+    await tenantDb.$client.close()
+  }
+})
+
+test('非法数据源标识返回 400 统一信封', async () => {
+  const response = await app.request('/api/hello', {
+    headers: { 'x-data-source-id': '../tenant-a' },
+  })
+
+  expect(response.status).toBe(400)
+  await expect(response.json()).resolves.toEqual({
+    code: 400,
+    message: '数据源标识不合法：仅支持字母、数字、下划线和连字符，最长 64 位',
+    data: null,
   })
 })
 

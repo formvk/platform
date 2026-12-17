@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 
 import { migrate } from 'drizzle-orm/pglite/migrator'
 
-import { getDb } from '../db'
+import { DEFAULT_DATA_SOURCE_ID, getDataSource, setDataSourceInitializer } from '../db'
 
 /**
  * 迁移目录按运行环境解析：
@@ -24,7 +24,13 @@ function resolveMigrationsFolder(): string {
   return folder
 }
 
-/** Node 运行时执行 drizzle-kit 生成的迁移，与浏览器共用同一组 SQL */
+/**
+ * Node 运行时执行 drizzle-kit 生成的迁移，与浏览器共用同一组 SQL。
+ * 除启动时迁移默认数据源外，还会把迁移挂到数据源初始化器上，请求按需打开新租户/数据源时自动建表。
+ */
 export async function migrateNodeDatabase(): Promise<void> {
-  await migrate(getDb(), { migrationsFolder: resolveMigrationsFolder() })
+  const migrationsFolder = resolveMigrationsFolder()
+
+  setDataSourceInitializer(db => migrate(db, { migrationsFolder }))
+  await getDataSource(DEFAULT_DATA_SOURCE_ID)
 }

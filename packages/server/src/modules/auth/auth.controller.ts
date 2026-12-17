@@ -1,5 +1,4 @@
 import { Body, Controller, Get, Inject, Post, Use, readBearerToken } from '@platform/hono'
-import type { Context } from 'hono'
 import type { AppContext } from 'server/shared/context'
 
 import type { LoginInput, RegisterInput } from './auth.dto'
@@ -15,15 +14,15 @@ export class AuthController {
 
   @Post('register')
   @Body(registerDto)
-  register(input: RegisterInput, context: Context) {
+  register(input: RegisterInput, context: AppContext) {
     context.status(201)
-    return this.service.register(input)
+    return this.service.register(context.get('db'), input)
   }
 
   @Post('login')
   @Body(loginDto)
-  login(input: LoginInput) {
-    return this.service.login(input)
+  login(input: LoginInput, context: AppContext) {
+    return this.service.login(context.get('db'), input)
   }
 
   /** 当前用户由 authMiddleware 校验 token 后写入 context，这里直接读取 */
@@ -34,8 +33,8 @@ export class AuthController {
   }
 
   @Post('logout')
-  async logout(context: Context) {
-    await this.service.logout(readBearerToken(context.req.header('authorization')))
+  async logout(context: AppContext) {
+    await this.service.logout(context.get('db'), readBearerToken(context.req.header('authorization')))
     return { ok: true }
   }
 }

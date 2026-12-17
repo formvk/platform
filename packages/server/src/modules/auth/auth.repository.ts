@@ -1,7 +1,6 @@
 import { Injectable } from '@platform/hono'
 import { and, eq, gt } from 'drizzle-orm'
 import type { Db } from 'server/db'
-import { getDb } from 'server/db'
 
 import { sessions, users } from './auth.schema'
 
@@ -33,27 +32,21 @@ const userColumns = {
   createdAt: users.createdAt,
 }
 
-/** 唯一接触 Drizzle 查询的地方，service 只看得到记录结构 */
+/** 唯一接触 Drizzle 查询的地方，service 只看得到记录结构；Db 由调用方按请求显式传入 */
 @Injectable()
 export class AuthRepository {
-  private readonly db: Db
-
-  constructor(db: Db = getDb()) {
-    this.db = db
-  }
-
-  async findUserById(id: number): Promise<UserRecord | undefined> {
-    const [row] = await this.db.select(userColumns).from(users).where(eq(users.id, id))
+  async findUserById(db: Db, id: number): Promise<UserRecord | undefined> {
+    const [row] = await db.select(userColumns).from(users).where(eq(users.id, id))
     return row
   }
 
-  async findUserByEmail(email: string): Promise<UserRecord | undefined> {
-    const [row] = await this.db.select(userColumns).from(users).where(eq(users.email, email))
+  async findUserByEmail(db: Db, email: string): Promise<UserRecord | undefined> {
+    const [row] = await db.select(userColumns).from(users).where(eq(users.email, email))
     return row
   }
 
-  async createUser(input: CreateUserInput): Promise<UserRecord> {
-    const [row] = await this.db.insert(users).values(input).returning(userColumns)
+  async createUser(db: Db, input: CreateUserInput): Promise<UserRecord> {
+    const [row] = await db.insert(users).values(input).returning(userColumns)
 
     if (!row) {
       throw new Error('写入用户后未能读取记录')
@@ -61,13 +54,13 @@ export class AuthRepository {
     return row
   }
 
-  async createSession(session: SessionRecord): Promise<void> {
-    await this.db.insert(sessions).values(session)
+  async createSession(db: Db, session: SessionRecord): Promise<void> {
+    await db.insert(sessions).values(session)
   }
 
   /** 只返回 token 匹配且未过期的会话 */
-  async findValidSession(token: string, now: string): Promise<SessionRecord | undefined> {
-    const [row] = await this.db
+  async findValidSession(db: Db, token: string, now: string): Promise<SessionRecord | undefined> {
+    const [row] = await db
       .select({
         token: sessions.token,
         userId: sessions.userId,
@@ -80,7 +73,7 @@ export class AuthRepository {
     return row
   }
 
-  async deleteSession(token: string): Promise<void> {
-    await this.db.delete(sessions).where(eq(sessions.token, token))
+  async deleteSession(db: Db, token: string): Promise<void> {
+    await db.delete(sessions).where(eq(sessions.token, token))
   }
 }

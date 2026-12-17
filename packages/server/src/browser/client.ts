@@ -5,7 +5,7 @@ import type { Hono } from 'hono'
 import migrations from 'virtual:drizzle-migrations.sql'
 
 import { createServerApp } from '../app'
-import { getDb } from '../db'
+import { DEFAULT_DATA_SOURCE_ID, getDataSource, setDataSourceInitializer } from '../db'
 import type { AppEnv } from '../shared/context'
 import type { LocalServerRequestBody, LocalServerResponseBody } from './body'
 import { readLocalServerResponseBody, toFetchBody, toLocalServerRequestBody } from './body'
@@ -230,12 +230,13 @@ function toHeaderValue(value: unknown): string | undefined {
   return undefined
 }
 
-/** leader 首次请求时建库、跑迁移并装配 Hono */
+/** leader 首次请求时建库、跑迁移并装配 Hono；新数据源首次打开也复用同一套浏览器迁移 */
 async function createApp(): Promise<Hono<AppEnv>> {
-  const db = getDb()
-
-  await db.$client.waitReady
-  await migrate(db, migrations)
+  setDataSourceInitializer(async db => {
+    await db.$client.waitReady
+    await migrate(db, migrations)
+  })
+  await getDataSource(DEFAULT_DATA_SOURCE_ID)
 
   return createServerApp().app
 }

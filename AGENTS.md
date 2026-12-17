@@ -47,13 +47,15 @@ portal → 运行时通过模块联邦加载 apps/* 暴露的 ./App（不依赖 
 
 ```
 src/
-  app.ts                  装配 Hono：错误处理 + createRoot 创建根路由并挂载模块，返回 { app, root }
+  app.ts                  装配 Hono：错误处理 + 全局数据源中间件 + createRoot 创建根路由并挂载模块，返回 { app, root }
   index.ts                对外 barrel（apps/server 从这里取 createServerApp / closeDb 与类型）
   db/
-    index.ts              ⭐ 唯一 new PGlite / drizzle() 的地方，getDb() 缓存单例、closeDb() 释放，导出 Db
+    index.ts              ⭐ 唯一 new PGlite / drizzle() 的地方；数据源注册中心按 dataSourceId 懒创建/复用 PGlite 并在首次打开跑迁移，closeDb() 释放全部，导出 Db
     schema.ts             schema barrel（汇总各模块的 *.schema.ts）
     migrations/           drizzle-kit 生成的 SQL（一套迁移，Node 与浏览器共用）
   app.module.ts           根模块：注册全局值提供者（时钟、token 生成器）并引入各业务模块
+  middleware/
+    data-source.ts        请求级数据源解析：按 x-data-source-id 解析 Db 并写入 context.db / context.dataSourceId
   shared/                 context.ts（AppEnv / AppContext，context.get 带类型）
   lib/                    clock.ts、password.ts、token.ts、env.ts 等与框架无关的运行时工具
   node/                   Node 专用实现（migrations.ts：drizzle-orm/pglite/migrator）
@@ -98,7 +100,7 @@ src/
 - **分层与装饰器各守边界**：`controller → service → repository → db` 的分层始终保留；`@platform/hono` 只负责 HTTP 绑定（路由、入参、中间件、信封）与进程级 DI / 模块图，不再扩张成请求作用域 / 拦截器。`@Module` 只做 `providers / controllers / values` 声明，不加新语义。
 - **DI 只服务进程级依赖**：`provide` / `resolve` 只用于时钟、token 生成器、配置与无状态单例；请求级数据（当前用户、租户、数据源、事务）一律走 `AppEnv` + 中间件 `context.set`，不要塞进容器。
 - **动态数据域用 Hono 原生子应用**：表结构、外部数据源这类由运行期元数据驱动的域，写成 `createXxxRoutes(deps)` 返回 `Hono<AppEnv>`，在 `app.ts` 里用 `app.route('/api/xxx', ...)` 挂载（与 `root` 互不影响），依赖显式传参；不要为每张表生成 controller 或 repository。
-- **不提前铺多数据库 / 多数据源抽象**：当前只有一套 PGlite 与一套迁移；真正接入第二个数据源时再在 `db/` 下加数据源注册中心（按请求解析连接），仓储改为接收显式传入的 `Db`。
+- **多数据源按请求解析，不放进容器**：`db/index.ts` 是数据源注册中心，`getDataSource(dataSourceId)` 按 `dataSourceId` 懒创建 / 复用 PGlite 连接（默认 `default`，其余数据源由 `resolveDataDir` 派生独立目录 / IndexedDB 名），新数据源首次打开时通过 `setDataSourceInitializer` 自动执行一次迁移；`AppEnv` 里带 `dataSourceId` 与 `db`，`app.ts` 的全局 `dataSourceMiddleware` 从 `x-data-source-id` 解析（缺省 `default`、校验 `[a-zA-Z0-9_-]{1,64}`）并写入 `context`；控制器用 `context.get('db')` 显式传给 service 与 repository（仓储方法接收 `Db`，不再在构造期默认 `getDb()`）。生产环境应改为从登录会话/租户映射解析数据源并鉴权，不要直接信任请求头；`setDataSource(id, db)` 用于测试或外部托管连接，`closeDb()` 关闭全部已打开数据源。
 - **浏览器内服务仅作本地演示**：`VITE_LOCAL_SERVER=1` 的 PGlite + Hono 用于本地与静态站演示，表规模与首次迁移耗时不适合生产；生产走 `apps/server`，两端只共享 `packages/server` 的分层与业务代码。
 
 ## 前端包目录结构
