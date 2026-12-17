@@ -1,4 +1,4 @@
-import { Inject, Injectable } from 'server/decorators'
+import { Inject, Injectable } from '@platform/hono'
 
 import { AdminRepository } from './admin.repository'
 

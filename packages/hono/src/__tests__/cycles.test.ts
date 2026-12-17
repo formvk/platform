@@ -1,7 +1,6 @@
 import { Hono } from 'hono'
-import type { AppEnv } from 'server/shared/context'
 
-import { Controller, Get, Inject, Injectable, mountControllers } from '..'
+import { Controller, Get, Inject, Injectable, Module, createRoot } from '..'
 
 const CycleAToken = Symbol.for('CycleA')
 const CycleBToken = Symbol.for('CycleB')
@@ -37,6 +36,11 @@ export class CycleController {
   }
 }
 
+@Module({ controllers: [CycleController] })
+export class CycleModule {}
+
 test('循环依赖在实例化时报出依赖链', () => {
-  expect(() => mountControllers(new Hono<AppEnv>(), '/api')).toThrow('检测到循环依赖：CycleA → CycleB → CycleA')
+  const root = createRoot(new Hono(), '/api')
+
+  expect(() => root.mount(CycleModule)).toThrow('检测到循环依赖：CycleA → CycleB → CycleA')
 })

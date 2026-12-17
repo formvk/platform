@@ -38,6 +38,7 @@ export function Inject<T>(target: Token | Ctor<T> | ForwardRef<T>) {
 /**
  * forwardRef 字段的值：首次访问属性时才解析真实实例，
  * 调用方法时绑定到真实实例，避免 this 指向代理导致私有字段或身份判断异常。
+ * 代理目标用箭头函数，函数型依赖（如注入 () => string）也能通过 apply 调用。
  */
 function createLazyProxy<T>(getTarget: () => Token | Ctor<T>, container: Container): T {
   let instance: T | undefined
@@ -51,7 +52,9 @@ function createLazyProxy<T>(getTarget: () => Token | Ctor<T>, container: Contain
     return instance as unknown as object
   }
 
-  return new Proxy({} as object, {
+  const callable = (): unknown => undefined
+
+  return new Proxy(callable, {
     get(_target, property) {
       const current = load()
       const value = Reflect.get(current, property, current)
@@ -71,6 +74,9 @@ function createLazyProxy<T>(getTarget: () => Token | Ctor<T>, container: Contain
     },
     getPrototypeOf() {
       return Reflect.getPrototypeOf(load())
+    },
+    apply(_target, thisArg, args) {
+      return Reflect.apply(load() as unknown as (...args: unknown[]) => unknown, thisArg, args)
     },
   }) as unknown as T
 }

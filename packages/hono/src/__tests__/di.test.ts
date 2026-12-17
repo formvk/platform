@@ -13,7 +13,8 @@ test('resolveClass 自动分配 token 并缓存单例', () => {
 
   expect(first).toBeInstanceOf(Store)
   expect(resolveClass(Store)).toBe(first)
-  expect(isInjectable(Store)).toBe(true)
+  // ensureToken / resolveClass 只分配 token，不代表 @Injectable 声明
+  expect(isInjectable(Store)).toBe(false)
   expect(ensureToken(Store)).toBe(ensureToken(Store))
 })
 

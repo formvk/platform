@@ -1,10 +1,16 @@
 import type { Ctor, ModuleOptions } from './di'
-import { isInjectable, registerValue } from './di'
+import { isInjectable, isModuleDeclared, registerModule } from './di'
 import { controllers } from './route-state'
 
-/** 声明模块：集中登记 providers / controllers，并注册值依赖 */
+/** 声明模块：集中登记 providers / controllers / values，并校验 imports 指向的模块已声明 */
 export function Module(options: ModuleOptions) {
   return <T extends Ctor<unknown>>(target: T): T => {
+    for (const imported of options.imports ?? []) {
+      if (!isModuleDeclared(imported)) {
+        throw new Error(`[di] ${imported.name} 必须先用 @Module 声明（检查 imports）`)
+      }
+    }
+
     for (const provider of options.providers ?? []) {
       if (!isInjectable(provider)) {
         throw new Error(`[di] ${provider.name} 未标记 @Injectable`)
@@ -17,10 +23,7 @@ export function Module(options: ModuleOptions) {
       }
     }
 
-    for (const value of options.values ?? []) {
-      registerValue(value.token, value.value)
-    }
-
+    registerModule(target, options)
     return target
   }
 }

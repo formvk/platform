@@ -9,7 +9,7 @@ import { migrateNodeDatabase } from '@platform/server/node'
 export async function start(): Promise<() => Promise<void>> {
   await migrateNodeDatabase()
 
-  const app = createServerApp()
+  const { app, root } = createServerApp()
   const port = Number(process.env.PORT ?? 3000)
 
   const server = serve({ fetch: app.fetch, port }, info => {
@@ -25,6 +25,7 @@ export async function start(): Promise<() => Promise<void>> {
       }
     })
 
+    root.unmount()
     await closeDb()
   }
 }

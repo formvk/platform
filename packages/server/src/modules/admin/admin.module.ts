@@ -1,4 +1,4 @@
-import { Module } from 'server/decorators'
+import { Module } from '@platform/hono'
 
 import { AdminController } from './admin.controller'
 import { AdminRepository } from './admin.repository'

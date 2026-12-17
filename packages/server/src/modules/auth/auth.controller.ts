@@ -1,7 +1,6 @@
+import { Body, Controller, Get, Inject, Post, Use, readBearerToken } from '@platform/hono'
 import type { Context } from 'hono'
-import { Body, Controller, Get, Inject, Post, Use } from 'server/decorators'
 import type { AppContext } from 'server/shared/context'
-import { readBearerToken } from 'server/shared/http'
 
 import type { LoginInput, RegisterInput } from './auth.dto'
 import { loginDto, registerDto } from './auth.dto'

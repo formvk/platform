@@ -1,21 +1,23 @@
+import type { Ctor } from '@platform/hono'
+import { Container, createRoot, errorHandler } from '@platform/hono'
 import { Hono } from 'hono'
 
-import './app.module'
-import { Container, mountControllers } from './decorators'
-import { errorHandler } from './middleware/error'
+import { AppModule } from './app.module'
 import type { AppEnv } from './shared/context'
 
 /**
  * 与运行时无关的 Hono 应用：只依赖 Web 标准的 Request / Response 与 PGlite，
  * Node 侧用 @hono/node-server 挂载，浏览器侧直接调用 app.fetch。
- * 控制器用 @Controller / @Get 等装饰器声明，mountControllers 统一解析并挂载；
- * 每次调用默认新建独立容器，需要覆盖依赖时传入 createContainer() / new Container() 并 provide。
+ * 控制器用 @Controller / @Get 等装饰器声明，createRoot 创建根路由并从根模块沿 imports 收集模块图挂载；
+ * 每次调用默认新建独立容器，需要覆盖依赖时传入 new Container() 并在其上 provide。
  */
-export function createServerApp(container: Container = new Container()): Hono<AppEnv> {
+export function createServerApp(container: Container = new Container(), rootModule: Ctor<unknown> = AppModule) {
   const app = new Hono<AppEnv>()
 
   app.onError(errorHandler)
-  mountControllers(app, '/api', container)
 
-  return app
+  const root = createRoot(app, '/api')
+  root.mount(rootModule, container)
+
+  return { app, root }
 }

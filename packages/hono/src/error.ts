@@ -1,9 +1,8 @@
 import type { ErrorHandler } from 'hono'
 
-import type { AppEnv } from '../shared/context'
-import type { AppErrorCode } from '../shared/errors'
-import { AppError } from '../shared/errors'
-import { fail } from '../shared/http'
+import type { AppErrorCode } from './errors'
+import { AppError } from './errors'
+import { fail } from './http'
 
 /** 业务错误码到 HTTP 状态码的映射，Node 与浏览器共用这一份 */
 const STATUS: Record<AppErrorCode, 400 | 401 | 404 | 409> = {
@@ -14,7 +13,7 @@ const STATUS: Record<AppErrorCode, 400 | 401 | 404 | 409> = {
 }
 
 /** 全局错误处理：业务错误按码返回信封，其余记录日志并统一 500 */
-export const errorHandler: ErrorHandler<AppEnv> = (error, context) => {
+export const errorHandler: ErrorHandler = (error, context) => {
   if (error instanceof AppError) {
     const status = STATUS[error.code]
     return context.json(fail(status, error.message), status)

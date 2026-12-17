@@ -1,10 +1,8 @@
 import { Hono } from 'hono'
 import type { Context } from 'hono'
-import { errorHandler } from 'server/middleware/error'
-import type { AppEnv } from 'server/shared/context'
 import { z } from 'zod'
 
-import { Body, Controller, Get, Post, Query, Use, mountControllers } from '..'
+import { Body, Controller, Get, Module, Post, Query, Use, createRoot, errorHandler } from '..'
 
 /** 覆盖前缀拼接、动态参数、静态路由优先、入参顺序与类/方法级中间件 */
 @Controller('demo')
@@ -59,12 +57,15 @@ export class DemoController {
   }
 }
 
-let app: Hono<AppEnv>
+@Module({ controllers: [DemoController] })
+export class DemoModule {}
+
+let app: Hono
 
 beforeAll(() => {
-  app = new Hono<AppEnv>()
+  app = new Hono()
   app.onError(errorHandler)
-  mountControllers(app, '/api')
+  createRoot(app, '/api').mount(DemoModule)
 })
 
 test('@Controller 前缀拼接并返回统一信封', async () => {

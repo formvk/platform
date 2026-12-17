@@ -1,8 +1,8 @@
+import { Injectable } from '@platform/hono'
 import type { AdminSummary } from '@platform/types'
 import { eq } from 'drizzle-orm'
 import type { Db } from 'server/db'
 import { getDb } from 'server/db'
-import { Injectable } from 'server/decorators'
 
 import { appStats } from './admin.schema'
 

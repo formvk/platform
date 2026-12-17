@@ -24,20 +24,21 @@ packages/
   admin/core/     配置后台模型、services 与 hooks
   admin/pc/       配置后台 PC 端容器、组件与表单/图表实现
   admin/mobile/   配置后台移动端容器、组件与表单/图表实现
+  hono/           Hono 应用框架层（Nest 风格装饰器、DI 容器、模块图、路由挂载、统一信封与错误映射）
   server/         服务端核心逻辑（Hono 应用、垂直切片 modules、Drizzle + PGlite、迁移、Node / 浏览器驱动）
 ```
 
 依赖方向：
 
 ```
-apps/server → packages/server → packages/types
+apps/server → packages/server → packages/hono → packages/types
 apps/* → packages/{pc,mobile} / packages/admin/{pc,mobile} → core / admin-core → hooks / components / shared / types
 apps/* 与 portal → @platform/server/browser/vite（构建期插件，无运行时依赖）
 core / admin-core → @platform/server/browser/client（VITE_LOCAL_SERVER 时才动态引入）
 portal → 运行时通过模块联邦加载 apps/* 暴露的 ./App（不依赖 apps/* 的编译期产物）
 ```
 
-- Hono 应用与业务统一放 `packages/server`，按垂直切片组织在 `modules/<domain>/`，不得依赖 Nest 或 Node API；`apps/server` 只负责用 Vite 加载 `packages/server` 源码并以 `@hono/node-server` 启动；服务端可依赖 `@platform/types`，前后端包之间不得互相引用。
+- Hono 应用与业务统一放 `packages/server`，按垂直切片组织在 `modules/<domain>/`，不得依赖 Nest 或 Node API；框架能力（装饰器、DI、模块图、路由挂载、信封与错误映射）统一放 `packages/hono`（`@platform/hono`），`packages/server` 只保留业务模块、装配与数据层；`apps/server` 只负责用 Vite 加载 `packages/server` 源码并以 `@hono/node-server` 启动；服务端可依赖 `@platform/types`，前后端包之间不得互相引用。
 - 页面与 UI 放 `packages/{pc,mobile,admin/pc,admin/mobile}`，数据与 hooks 放 `core` / `admin/core`，跨端通用能力下沉到 `shared` / `hooks` / `components`，跨端类型放 `types`。
 
 ## 服务端包目录结构
@@ -46,48 +47,56 @@ portal → 运行时通过模块联邦加载 apps/* 暴露的 ./App（不依赖 
 
 ```
 src/
-  app.ts                  装配 Hono：错误处理 + mountControllers 自动挂载控制器
+  app.ts                  装配 Hono：错误处理 + createRoot 创建根路由并挂载模块，返回 { app, root }
   index.ts                对外 barrel（apps/server 从这里取 createServerApp / closeDb 与类型）
   db/
     index.ts              ⭐ 唯一 new PGlite / drizzle() 的地方，getDb() 缓存单例、closeDb() 释放，导出 Db
     schema.ts             schema barrel（汇总各模块的 *.schema.ts）
     migrations/           drizzle-kit 生成的 SQL（一套迁移，Node 与浏览器共用）
-  middleware/
-    error.ts              app.onError：AppError 按码映射状态码，其余统一 500
-  modules/<domain>/
-    <domain>.controller.ts @Controller('/前缀') + @Get / @Post / @Put / @Delete 声明路由
-    <domain>.service.ts    纯业务逻辑，只依赖注入的 repository 与 lib/ 工具
-    <domain>.module.ts     模块声明：providers / controllers / values
-    <domain>.repository.ts 唯一接触 Drizzle 查询的地方
-    <domain>.schema.ts     pg-core 表定义，只做表定义
-    <domain>.dto.ts        zod 入参校验与归一
-    <domain>.middleware.ts 可选，该模块的中间件（如 auth.middleware.ts 的鉴权）
   app.module.ts           根模块：注册全局值提供者（时钟、token 生成器）并引入各业务模块
-  shared/                 errors.ts（AppError）、http.ts（ok / fail 信封、bearer token 解析）、context.ts（AppEnv / AppContext，context.get 带类型）
-  decorators/             装饰器与其运行时（统一从 `server/decorators` 导入）：Injectable / Inject / Module / Controller / Get / Post / Put / Delete / Use / Body / Query、di.ts（DI 容器与 resolve / provide）、route-state.ts（装饰器写入的路由表）、mount.ts（mountControllers）
-  lib/                    clock.ts、password.ts、token.ts、env.ts 等与装饰器无关的运行时工具
+  shared/                 context.ts（AppEnv / AppContext，context.get 带类型）
+  lib/                    clock.ts、password.ts、token.ts、env.ts 等与框架无关的运行时工具
   node/                   Node 专用实现（migrations.ts：drizzle-orm/pglite/migrator）
   browser/                client.ts（Web Locks 选主 + Hono）、vite.mts（构建期插件）
 ```
 
+### @platform/hono（Hono 框架层）
+
+`packages/hono` 沉淀与业务无关的 Hono 应用框架能力，装饰器、DI、模块图与统一信封统一从 `@platform/hono` 导入：
+
+```
+src/
+  di.ts                   DI 容器（Container / resolve / resolveClass / provide）、@Injectable / @Inject、forwardRef、模块注册与模块图收集 collectModuleGraph、生命周期接口 OnModuleInit / OnModuleDestroy
+  injectable.ts           @Injectable / @Inject
+  module.ts               @Module
+  route-state.ts          装饰器写入的路由表与入参表
+  router.ts               @Controller / @Get / @Post / @Put / @Delete / @Use / @Body / @Query
+  root.ts                 createRoot：创建可挂载 / 卸载的根路由 Root（mount 按模块图注册路由、绑定中间件容器、启动预热与生命周期，unmount 卸载并销毁容器）
+  errors.ts               AppError / AppErrorCode
+  http.ts                 ok / fail 统一信封与 readBearerToken
+  error.ts                errorHandler：AppError 按码映射状态码，其余统一 500
+  index.ts                barrel
+```
+
 - 依赖方向固定为 `controller → service → repository → db`；`controller` 只解析请求、调 service、包信封，`service` 不 import `hono` / `drizzle-orm`，`*.schema.ts` 不 import `db/index.ts` 或其他模块。
-- 分层装配参考 Nest：`@Injectable()` 标记可注入类（不传 token 时自动生成，只有循环依赖才传 `Symbol.for('Xxx')`），依赖用 `@Inject(AdminService)` 字段注入——类依赖直接传类，非类依赖传 Symbol；`@Module({ providers, controllers, values })` 集中声明，`decorators/di.ts` 的 `Container` 懒创建单例。控制器只需 `@Controller('前缀')`，不需要 `@Injectable`。装饰器一律从 `server/decorators` 导入，`decorators/di.ts` 只放容器与 `resolve` / `provide` / `ensureToken`。非类依赖（时钟、token 生成器）在 `app.module.ts` 的 `values` 里注册（进程级定义值，所有容器可见）；容器按 app 实例隔离——`createServerApp(container?)` 与 `mountControllers(app, base, container?)` 不传容器时各自新建 `Container`，需要覆盖某个 app 的依赖时写 `const container = new Container(); container.provide(...); createServerApp(container)`，模块级 `resolve` / `resolveClass` / `provide` 则作用于当前/默认容器（构造期与中间件同步执行期间自动绑定所属容器）。
-- 路由用 `@Controller('admin')` 声明前缀、方法上用 `@Get('stats')` / `@Post` / `@Put` / `@Delete` 声明路径（前缀与路径都不带前导 `/`，传了也会归一；`@Get()` 不带参数表示控制器前缀本身）；动态参数直接写 Hono 语法 `@Get(':id')`，在方法里用 `context.req.param('id')` 读取。`decorators/mount.ts` 的 `mountControllers(app, '/api')` 会在 `createServerApp()` 时解析控制器实例并按「全局前缀 + 控制器前缀 + 方法路径」自动挂载，不再手写 routes 文件。
+- 分层装配参考 Nest：`@Injectable()` 标记可注入类（不传 token 时自动生成，只有循环依赖才传 `Symbol.for('Xxx')`），依赖用 `@Inject(AdminService)` 字段注入——类依赖直接传类，非类依赖传 Symbol；`@Module({ providers, controllers, values })` 集中声明，`@platform/hono` 的 `Container` 懒创建单例。控制器只需 `@Controller('前缀')`，不需要 `@Injectable`。装饰器一律从 `@platform/hono` 导入，`di.ts` 只放容器与 `resolve` / `provide` / `ensureToken`。非类依赖（时钟、token 生成器）写在 `@Module.values` 里，挂载时按模块图写入容器（容器上已有的 `provide` 覆盖优先）；容器按 app 实例隔离——`createServerApp(container = new Container(), rootModule = AppModule)` 与 `root.mount(rootModule, container = new Container())` 不传容器时各自新建 `Container`，需要覆盖某个 app 的依赖时写 `const container = new Container(); container.provide(...); createServerApp(container)`，模块级 `resolve` / `resolveClass` / `provide` 则作用于当前/默认容器（构造期与中间件同步执行期间自动绑定所属容器）。
+- 路由用 `@Controller('admin')` 声明前缀、方法上用 `@Get('stats')` / `@Post` / `@Put` / `@Delete` 声明路径（前缀与路径都不带前导 `/`，传了也会归一；`@Get()` 不带参数表示控制器前缀本身）；动态参数直接写 Hono 语法 `@Get(':id')`，在方法里用 `context.req.param('id')` 读取。`createServerApp()` 里先用 `createRoot(app, '/api')` 创建根路由，再 `root.mount(rootModule, container?)`；`root.mount` 会从根模块沿 `imports` 递归收集模块图，只解析并挂载可达模块的 `controllers`，按「全局前缀 + 控制器前缀 + 方法路径」自动注册，不再手写 routes 文件。`root.unmount()` 会卸载已挂载路由并销毁容器（触发 `onModuleDestroy`），之后可以再次 `root.mount`。
 - 参数校验用方法装饰器：`@Body(registerDto)` 读请求体（只能用于 POST / PUT，误用在 GET / DELETE 会在启动时报错），`@Query(listDto)` 读查询参数（GET / DELETE 用它，query 值都是字符串，需要数字等类型时在 schema 里用 `z.coerce`）。挂载时先跑 zod `safeParse`，失败抛 `INVALID_INPUT`（取第一条 issue 的 message）。解析结果按装饰器书写顺序排在方法参数最前面，其后依次是 `context` 与 `next`：只用 `@Query` 写成 `search(query: KeywordQuery)`，只用 `@Body` 写成 `register(input: RegisterInput, context: Context)`，两个都用则写成 `mix(query: KeywordQuery, input: RegisterInput, context: Context)`。同一方法上 `@Body` / `@Query` 各只能用一次，且只能用在 `@Controller` 的路由方法上，用错位置启动时报错。
-- 控制器方法只返回业务数据（如 `return this.service.getSummary()`），`mountControllers` 统一包成 `{ code: 0, message: 'ok', data }` 并 `context.json()`，不要手写信封；需要非 200 状态码时在方法里 `context.status(201)`，挂载层会沿用该状态码。错误仍抛 `AppError`，由 `onError` 映射。
-- 中间件：`@Use(...middlewares)` 写在控制器上作用于该控制器全部路由，写在方法上只作用于该路由，执行顺序为「控制器级 → 方法级 → 路由处理函数」。全局中间件直接在 `app.ts` 里 `app.use('/api/*', ...)`（必须写在 `mountControllers` 之前）。中间件里要用 service 时通过 `resolveClass(AuthService)` 取实例，不要在装饰器参数里 new；需要把数据交给控制器时用 `context.set('user', user)`，类型来自 `shared/context.ts` 的 `AppEnv`，控制器参数写 `AppContext`、用 `context.get('user')` 读取（鉴权见 `modules/auth/auth.middleware.ts`）。
-- 启动期校验：`mountControllers` 挂载前统一检查——`@Inject` 引用的类必须标记 `@Injectable`、非类依赖必须已在 `@Module.values` 注册、循环依赖会报出依赖链、同一 `method + path` 不允许重复注册、同一方法只能声明一个路由装饰器（类定义时即报错）、`@Body` / `@Query` / `@Use` 只能用于 `@Controller` 的路由方法；`@Module` 在声明时校验 `providers` 带 `@Injectable`、`controllers` 带 `@Controller`。确需保留环路时，在环的一方写 `@Inject(forwardRef(() => Xxx))` 显式标记延迟注入（字段首次访问时才解析真实实例），未用 `forwardRef` 的环仍会在启动时报错。
+- 控制器方法只返回业务数据（如 `return this.service.getSummary()`），`@platform/hono` 的挂载层统一包成 `{ code: 0, message: 'ok', data }` 并 `context.json()`，不要手写信封；需要非 200 状态码时在方法里 `context.status(201)`，挂载层会沿用该状态码。错误仍抛 `AppError`，由 `onError` 映射。
+- 中间件：`@Use(...middlewares)` 写在控制器上作用于该控制器全部路由，写在方法上只作用于该路由，执行顺序为「控制器级 → 方法级 → 路由处理函数」。全局中间件直接在 `app.ts` 里 `app.use('/api/*', ...)`（必须写在首次 `root.mount` 之前；`root` 内部用独立子应用分发，父级全局中间件的 `context.set` 不会带进子应用，跨层数据用控制器/方法级 `@Use` 中间件）。中间件里要用 service 时通过 `resolveClass(AuthService)` 取实例，不要在装饰器参数里 new；需要把数据交给控制器时用 `context.set('user', user)`，类型来自 `shared/context.ts` 的 `AppEnv`，控制器参数写 `AppContext`、用 `context.get('user')` 读取（鉴权见 `modules/auth/auth.middleware.ts`）。
+- 模块图与生命周期：`@Module({ imports })` 的每一项必须先用 `@Module` 声明；`root.mount` 从根模块（`createServerApp` 默认 `AppModule`）沿 `imports` 递归收集可达模块的 `providers / controllers / values`，只挂载可达模块的 `controllers`、只预热可达模块的 `providers`（没被注入的也会构造，暴露启动期错误）、只应用可达模块的 `values`；没被 import 的模块不会生效。预热完成后调用实例的 `onModuleInit()`；关闭时 `root.unmount()`（或 `container.destroy()`）按创建逆序调用 `onModuleDestroy()`（只针对容器实例化的对象，`provide` 的外部实例不接管）。
+- 启动期校验：`root.mount` 挂载前统一检查——`@Inject` 引用的类必须标记 `@Injectable` 且在模块图可达的 `providers` 中、非类依赖必须已在 `@Module.values` 或容器注册、循环依赖会报出依赖链、每个已注册 `@Controller` 必须在某个 `@Module.controllers` 中声明、同一 `method + path` 不允许重复注册、同一方法只能声明一个路由装饰器（类定义时即报错）、`@Body` / `@Query` / `@Use` 只能用于 `@Controller` 的路由方法；`@Module` 在声明时校验 `imports` 均已用 `@Module` 声明、`providers` 带 `@Injectable`、`controllers` 带 `@Controller`。确需保留环路时，在环的一方写 `@Inject(forwardRef(() => Xxx))` 显式标记延迟注入（字段首次访问时才解析真实实例，类依赖与函数型 token 都可用），未用 `forwardRef` 的环仍会在启动时报错。
 - 只有 `db/index.ts` 可以 import `@electric-sql/pglite` 与 `drizzle-orm/pglite`；`db` 层感知 SQL，其余层只看到记录结构。
-- 请求校验用 zod（`*.dto.ts`），错误统一抛 `shared/errors.ts` 的 `AppError`，由 `middleware/error.ts` 映射成 400 / 401 / 404 / 409。
+- 请求校验用 zod（`*.dto.ts`），错误统一抛 `@platform/hono` 的 `AppError`，由 `@platform/hono` 的 `errorHandler` 映射成 400 / 401 / 404 / 409。
 - 新增业务模块：复制 `modules/auth/` 结构（controller 用 `@Controller('前缀')` + `@Get` 声明路由，module 用 `@Module` 声明 provider），在 `db/schema.ts` 补 schema 导出、在 `app.module.ts` 的 `imports` 里引入模块，然后跑一次迁移生成。
 
 ### 边界与演进（低代码 + 多表）
 
 后端是低代码平台，业务域与库表后续会持续增加，因此按「薄基础设施 + 元数据层」组织，不要把复杂度堆到框架层：
 
-- **分层与装饰器各守边界**：`controller → service → repository → db` 的分层始终保留；`decorators/` 只负责 HTTP 绑定（路由、入参、中间件、信封），不再扩张成模块系统 / 请求作用域 / 拦截器。`@Module` 只做 `providers / controllers / values` 声明，不加新语义。
+- **分层与装饰器各守边界**：`controller → service → repository → db` 的分层始终保留；`@platform/hono` 只负责 HTTP 绑定（路由、入参、中间件、信封）与进程级 DI / 模块图，不再扩张成请求作用域 / 拦截器。`@Module` 只做 `providers / controllers / values` 声明，不加新语义。
 - **DI 只服务进程级依赖**：`provide` / `resolve` 只用于时钟、token 生成器、配置与无状态单例；请求级数据（当前用户、租户、数据源、事务）一律走 `AppEnv` + 中间件 `context.set`，不要塞进容器。
-- **动态数据域用 Hono 原生子应用**：表结构、外部数据源这类由运行期元数据驱动的域，写成 `createXxxRoutes(deps)` 返回 `Hono<AppEnv>`，在 `app.ts` 里用 `app.route('/api/xxx', ...)` 挂载（与 `mountControllers` 互不影响），依赖显式传参；不要为每张表生成 controller 或 repository。
+- **动态数据域用 Hono 原生子应用**：表结构、外部数据源这类由运行期元数据驱动的域，写成 `createXxxRoutes(deps)` 返回 `Hono<AppEnv>`，在 `app.ts` 里用 `app.route('/api/xxx', ...)` 挂载（与 `root` 互不影响，子应用未命中的请求会回落父应用），依赖显式传参；不要为每张表生成 controller 或 repository。
 - **不提前铺多数据库 / 多数据源抽象**：当前只有一套 PGlite 与一套迁移；真正接入第二个数据源时再在 `db/` 下加数据源注册中心（按请求解析连接），仓储改为接收显式传入的 `Db`。
 - **浏览器内服务仅作本地演示**：`VITE_LOCAL_SERVER=1` 的 PGlite + Hono 用于本地与静态站演示，表规模与首次迁移耗时不适合生产；生产走 `apps/server`，两端只共享 `packages/server` 的分层与业务代码。
 
@@ -153,7 +162,7 @@ services/
 ### 接口约定（统一信封）
 
 - 后端所有接口（含错误）固定返回 `{ code, message, data }`：成功 `code === 0`、`message` 为 `'ok'`、`data` 放业务数据；失败 `code` 复用 HTTP 状态码（400 / 401 / 404 / 409 / 500），`data` 默认为 `null`，需要时通过 `fail()` 的第三个参数携带错误详情。
-- 类型 `ApiResponse<T>` 定义在 `@platform/types`，后端用 `packages/server/src/shared/http.ts` 的 `ok()` / `fail()` 组装，别在 controller 里手写信封。
+- 类型 `ApiResponse<T>` 定义在 `@platform/types`，后端用 `@platform/hono` 的 `ok()` / `fail()` 组装，别在 controller 里手写信封。
 - 前端解包与抛错由 `@platform/shared` 的 `createRequest` 负责：成功时把 `response.data` 换成信封里的 `data`；失败统一抛 `ApiError`（继承 `AxiosError`，业务码在 `status`、`message` 直接展示、`data` 是信封里的错误详情，`response` / `config` 与 axios 一致，所以 `axios.isAxiosError()` 对业务错误与 HTTP 错误都成立）。
 - service 里的接口统一用实例上的 `createGet` / `createPost` / `createPut` / `createDelete` 声明，返回的 Promise 已经是信封里的业务数据，不要再写 `.then(response => response.data)`：
 
@@ -201,12 +210,13 @@ apps/server/
 别名只用于**同一个包内部**跨两层及以上目录的导入；同级 / 上一级用相对路径，任何跨包引用必须走包名 `@platform/*`，不允许用别的包的裸前缀。
 
 ```ts
+// packages/server/src/modules/auth/auth.service.ts
+import { Inject } from '@platform/hono' // 跨包：必须包名
 // packages/core/src/services/request.ts
 import { API_BASE, createRequest } from '@platform/shared' // 跨包：必须包名
-// packages/server/src/modules/auth/auth.controller.ts
-import { Inject } from 'server/decorators' // 跨两层：用别名
+import { ClockSymbol } from 'server/lib/clock' // 跨两层：用别名
 
-import { AuthService } from './auth.service' // 同级：相对路径
+import { AuthRepository } from './auth.repository' // 同级：相对路径
 ```
 
 - 前缀与包名一致：`server`、`shared`、`types`、`hooks`、`components`、`core`、`pc`、`mobile`、`admin-core`、`admin-pc`、`admin-mobile`。
@@ -279,7 +289,7 @@ pnpm build           # 构建服务端、入口与四个前端
 - 只有 PC 与移动端提供登录注册页（`packages/{pc,mobile}/src/containers/{login,register}`），配置后台两端不接入。
 - 接口：`POST /platform/api/auth/register`（201）、`POST /platform/api/auth/login`、`GET /platform/api/auth/me`、`POST /platform/api/auth/logout`；登录态用服务端 session token，前端通过 `Authorization: Bearer <token>` 回传，token 存 `localStorage`（键 `platform.auth.token`）。`GET /auth/me` 用方法级 `@Use(authMiddleware)` 校验 token 并写入 `context.user`，控制器直接返回该用户。
 - 密码哈希用 Web Crypto 的 PBKDF2-SHA256（禁止 import `node:crypto`），存储格式为 `pbkdf2$<迭代次数>$<盐 hex>$<哈希 hex>`；session 表保存 token 与 7 天有效期，过期由 `GET /auth/me` 与登录态读取自然失效。
-- 业务错误统一抛 `AppError`（`INVALID_INPUT` / `UNAUTHORIZED` / `CONFLICT` / `NOT_FOUND`），由 `app.onError`（`middleware/error.ts`）映射为 400 / 401 / 409 / 404，响应体为 `fail(status, message)` 的 `{ code, message, data: null }`。
+- 业务错误统一抛 `AppError`（`INVALID_INPUT` / `UNAUTHORIZED` / `CONFLICT` / `NOT_FOUND`），由 `app.onError`（`@platform/hono` 的 `errorHandler`）映射为 400 / 401 / 409 / 404，响应体为 `fail(status, message)` 的 `{ code, message, data: null }`。
 - 前端登录态与接口封装在 `@platform/core` 的 `services/auth.ts`（`AuthService`）、`shared/auth.ts`（token 存储）与 `hooks/use-auth.ts`，页面只拿 `onSuccess` / `onBack` / `onLogin` / `onRegister` 回调，不直接依赖路由。
 
 ### GitHub Pages

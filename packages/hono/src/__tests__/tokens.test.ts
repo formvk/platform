@@ -1,7 +1,6 @@
 import { Hono } from 'hono'
-import type { AppEnv } from 'server/shared/context'
 
-import { Controller, Get, Inject, mountControllers } from '..'
+import { Controller, Get, Inject, Module, createRoot } from '..'
 
 const MissingToken = Symbol('MissingToken')
 
@@ -16,6 +15,11 @@ export class MissingTokenController {
   }
 }
 
+@Module({ controllers: [MissingTokenController] })
+export class MissingTokenModule {}
+
 test('@Inject 引用未注册的 Symbol 依赖时启动报错', () => {
-  expect(() => mountControllers(new Hono<AppEnv>(), '/api')).toThrow('Symbol(MissingToken) 未注册')
+  const root = createRoot(new Hono(), '/api')
+
+  expect(() => root.mount(MissingTokenModule)).toThrow('Symbol(MissingToken) 未注册')
 })

@@ -1,8 +1,7 @@
 import { Hono } from 'hono'
-import type { AppEnv } from 'server/shared/context'
 import { z } from 'zod'
 
-import { Query, mountControllers } from '..'
+import { Module, Query, createRoot } from '..'
 
 export class NotAController {
   @Query(z.object({ keyword: z.string() }))
@@ -11,6 +10,11 @@ export class NotAController {
   }
 }
 
+@Module({})
+export class ScopeModule {}
+
 test('@Query 只能用在 @Controller 的路由方法上，否则挂载时报错', () => {
-  expect(() => mountControllers(new Hono<AppEnv>(), '/api')).toThrow('只能用在 @Controller 的路由方法上')
+  const root = createRoot(new Hono(), '/api')
+
+  expect(() => root.mount(ScopeModule)).toThrow('只能用在 @Controller 的路由方法上')
 })

@@ -1,5 +1,5 @@
+import { Inject, Injectable } from '@platform/hono'
 import type { Greeting } from '@platform/types'
-import { Inject, Injectable } from 'server/decorators'
 import type { Clock } from 'server/lib/clock'
 import { ClockSymbol } from 'server/lib/clock'
 

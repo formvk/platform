@@ -1,7 +1,6 @@
 import { Hono } from 'hono'
-import type { AppEnv } from 'server/shared/context'
 
-import { Controller, Get, Use, mountControllers } from '..'
+import { Controller, Get, Module, Use, createRoot } from '..'
 
 @Controller('usage')
 export class UsageController {
@@ -19,6 +18,11 @@ export class UsageController {
   }
 }
 
+@Module({ controllers: [UsageController] })
+export class UsageModule {}
+
 test('@Use 用在非路由方法上时启动报错', () => {
-  expect(() => mountControllers(new Hono<AppEnv>(), '/api')).toThrow('@Use 只能用在 @Controller 的路由方法上')
+  const root = createRoot(new Hono(), '/api')
+
+  expect(() => root.mount(UsageModule)).toThrow('@Use 只能用在 @Controller 的路由方法上')
 })

@@ -1,10 +1,9 @@
+import { AppError, Inject, Injectable } from '@platform/hono'
 import type { AuthSession, AuthUser } from '@platform/types'
-import { Inject, Injectable } from 'server/decorators'
 import type { Clock } from 'server/lib/clock'
 import { ClockSymbol } from 'server/lib/clock'
 import { hashPassword, verifyPassword } from 'server/lib/password'
 import { SessionTokenSymbol } from 'server/lib/token'
-import { AppError } from 'server/shared/errors'
 
 import type { LoginInput, RegisterInput } from './auth.dto'
 import { AuthRepository } from './auth.repository'

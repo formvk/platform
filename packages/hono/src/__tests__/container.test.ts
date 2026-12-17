@@ -1,7 +1,6 @@
 import { Hono } from 'hono'
-import type { AppEnv } from 'server/shared/context'
 
-import { Container, Controller, Get, Inject, Injectable, mountControllers } from '..'
+import { Container, Controller, Get, Inject, Injectable, Module, createRoot } from '..'
 
 @Injectable()
 export class CounterService {
@@ -24,17 +23,20 @@ export class CounterController {
   }
 }
 
+@Module({ providers: [CounterService], controllers: [CounterController] })
+export class CounterModule {}
+
 class FakeCounter extends CounterService {
   override next() {
     return 42
   }
 }
 
-test('默认情况下每次 mountControllers 使用独立容器，单例互不影响', async () => {
-  const first = new Hono<AppEnv>()
-  const second = new Hono<AppEnv>()
-  mountControllers(first, '/api')
-  mountControllers(second, '/api')
+test('默认情况下每次挂载使用独立容器，单例互不影响', async () => {
+  const first = new Hono()
+  const second = new Hono()
+  createRoot(first, '/api').mount(CounterModule)
+  createRoot(second, '/api').mount(CounterModule)
 
   const firstOne = await first.request('/api/counter')
   await expect(firstOne.json()).resolves.toMatchObject({ data: { count: 1 } })
@@ -51,8 +53,8 @@ test('传入独立容器并 provide 可覆盖依赖，不影响其他容器', as
   const container = new Container()
   container.provide(CounterService, new FakeCounter())
 
-  const app = new Hono<AppEnv>()
-  mountControllers(app, '/api', container)
+  const app = new Hono()
+  createRoot(app, '/api').mount(CounterModule, container)
 
   const response = await app.request('/api/counter')
   await expect(response.json()).resolves.toMatchObject({ data: { count: 42 } })

@@ -1,8 +1,7 @@
 import { Hono } from 'hono'
-import type { AppEnv } from 'server/shared/context'
 import { z } from 'zod'
 
-import { Body, Controller, Get, mountControllers } from '..'
+import { Body, Controller, Get, Module, createRoot } from '..'
 
 @Controller('guard')
 export class GuardController {
@@ -13,6 +12,11 @@ export class GuardController {
   }
 }
 
+@Module({ controllers: [GuardController] })
+export class GuardModule {}
+
 test('@Body 用在 GET 上会在挂载时报错并提示改用 @Query', () => {
-  expect(() => mountControllers(new Hono<AppEnv>(), '/api')).toThrow('请改用 @Query')
+  const root = createRoot(new Hono(), '/api')
+
+  expect(() => root.mount(GuardModule)).toThrow('请改用 @Query')
 })

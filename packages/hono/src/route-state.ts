@@ -34,7 +34,7 @@ export const controllerMiddlewares = new WeakMap<Ctor<unknown>, MiddlewareHandle
 /** 方法 → 方法级中间件（@Use 写在方法上，只作用于该路由） */
 export const methodMiddlewares = new Map<Function, MiddlewareHandler[]>()
 
-/** 已声明前缀与路由表的控制器，@Controller 写入，mountControllers 读取 */
+/** 已声明前缀与路由表的控制器，@Controller 写入，createRoot 挂载时读取 */
 export const controllers = new Map<Ctor<unknown>, ControllerRecord>()
 
 /** /api + /admin + /stats → /api/admin/stats，空段自动忽略 */

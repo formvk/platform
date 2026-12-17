@@ -10,14 +10,31 @@ export interface ValueProvider {
 }
 
 export interface ModuleOptions {
-  /** 显式引入的子模块：只为保证其文件被执行（模块装饰器在 import 时生效） */
+  /** 显式引入的子模块，必须先用 @Module 声明（校验模块图是否漏引） */
   imports?: Ctor<unknown>[]
-  /** 模块内可注入的类，需先用 @Injectable 标记 */
+  /** 模块内可注入的类，需先用 @Injectable 标记，也是启动预热的范围 */
   providers?: Ctor<unknown>[]
   /** HTTP 适配层，用 @Controller 声明即可，不需要 @Injectable */
   controllers?: Ctor<unknown>[]
   /** 非类依赖（时钟、token 生成器等） */
   values?: ValueProvider[]
+}
+
+/** 生命周期钩子：所有 provider / controller 实例化完成后同步调用 */
+export interface OnModuleInit {
+  onModuleInit(): void
+}
+
+/** 生命周期钩子：容器销毁时按创建逆序同步调用 */
+export interface OnModuleDestroy {
+  onModuleDestroy(): void
+}
+
+/** 从根模块沿 imports 递归收集到的可达模块内容 */
+export interface ModuleGraph {
+  providers: Set<Ctor<unknown>>
+  controllers: Set<Ctor<unknown>>
+  values: ValueProvider[]
 }
 
 /** 显式延迟解析的依赖引用：用来打破循环依赖，用法类似 Nest 的 forwardRef */
@@ -36,14 +53,17 @@ export function isForwardRef<T>(value: Token | Ctor<T> | ForwardRef<T>): value i
   return typeof value === 'object' && value !== null && '__forwardRef' in value
 }
 
-/** token → 类（@Injectable(Symbol) 与 @Controller 登记），进程级定义表 */
+/** token → 类（@Injectable(Symbol) / @Controller / ensureToken 登记），进程级定义表 */
 const classes = new Map<Token, Ctor<unknown>>()
 
 /** 类 → token，进程级定义表 */
 const tokens = new Map<Ctor<unknown>, Token>()
 
-/** @Module.values 注册的进程级值：所有容器共享，可被某个容器上的 provide 覆盖 */
-const definitionValues = new Map<Token, unknown>()
+/** 显式标记 @Injectable 的类：@Inject 引用类、@Module 声明 providers 时以此校验 */
+const declared = new Set<Ctor<unknown>>()
+
+/** 已通过 @Module 声明的模块：类 → 声明的 options */
+const moduleDeclarations = new Map<Ctor<unknown>, ModuleOptions>()
 
 /** @Inject 在类定义时登记的依赖目标 getter（兼容 forwardRef），供启动期校验 */
 const requestedDependencies: Array<() => Token | Ctor<unknown>> = []
@@ -57,9 +77,64 @@ export function trackDependency(target: () => Token | Ctor<unknown>): void {
   requestedDependencies.push(target)
 }
 
-/** 注册 @Module.values 的进程级值，每个容器均可解析，可被容器上的 provide 覆盖 */
-export function registerValue<T>(target: Token | Ctor<T>, value: T): void {
-  definitionValues.set(normalizeKey(target), value)
+/** 登记 @Module 声明，供 imports 校验、模块图收集与控制器归属校验使用 */
+export function registerModule(target: Ctor<unknown>, options: ModuleOptions): void {
+  moduleDeclarations.set(target, options)
+}
+
+/** 类是否已用 @Module 声明 */
+export function isModuleDeclared(target: Ctor<unknown>): boolean {
+  return moduleDeclarations.has(target)
+}
+
+/** 从根模块沿 imports 递归收集可达的 providers / controllers / values，imports 里的模块才会生效 */
+export function collectModuleGraph(root: Ctor<unknown>): ModuleGraph {
+  const visited = new Set<Ctor<unknown>>()
+  const providers = new Set<Ctor<unknown>>()
+  const controllers = new Set<Ctor<unknown>>()
+  const values: ValueProvider[] = []
+
+  const visit = (moduleClass: Ctor<unknown>): void => {
+    if (visited.has(moduleClass)) {
+      return
+    }
+
+    const options = moduleDeclarations.get(moduleClass)
+
+    if (!options) {
+      throw new Error(`[di] ${moduleClass.name} 未用 @Module 声明（检查模块图 imports）`)
+    }
+
+    visited.add(moduleClass)
+
+    for (const imported of options.imports ?? []) {
+      visit(imported)
+    }
+
+    for (const provider of options.providers ?? []) {
+      providers.add(provider)
+    }
+
+    for (const controller of options.controllers ?? []) {
+      controllers.add(controller)
+    }
+
+    values.push(...(options.values ?? []))
+  }
+
+  visit(root)
+  return { providers, controllers, values }
+}
+
+/** 类是否被任意模块的 controllers 声明（用于拦住声明了 @Controller 却忘记写进模块的情况） */
+export function isDeclaredController(target: Ctor<unknown>): boolean {
+  for (const options of moduleDeclarations.values()) {
+    if (options.controllers?.includes(target)) {
+      return true
+    }
+  }
+
+  return false
 }
 
 /** DI 容器：单例与解析栈按容器隔离，类 / token 定义表进程级共享 */
@@ -69,17 +144,17 @@ export class Container {
   /** 正在实例化的 token 栈，用来在字段注入形成环路时给出清晰的依赖链 */
   private readonly resolving: Token[] = []
 
+  /** 由容器实例化的对象（按创建顺序），用于生命周期钩子 */
+  private readonly created: object[] = []
+
+  /** 已执行过 onModuleInit 的实例，保证 init 幂等 */
+  private readonly initialized = new Set<object>()
+
   /** 取单例：未注册时立刻报错，避免运行到一半才发现漏了 @Injectable */
   resolve<T>(token: Token): T {
     // 用 has 判断而不是 if (value)，避免 value 为 0 / '' / false 的 value 依赖被当成未命中
     if (this.instances.has(token)) {
       return this.instances.get(token) as T
-    }
-
-    if (definitionValues.has(token)) {
-      const value = definitionValues.get(token) as T
-      this.instances.set(token, value)
-      return value
     }
 
     const target = classes.get(token)
@@ -103,6 +178,7 @@ export class Container {
       // 构造期字段注入会调用模块级 resolve / resolveClass，通过 runInContainer 绑定到当前容器
       const instance = runInContainer(this, () => new target())
       this.instances.set(token, instance)
+      this.created.push(instance as object)
       return instance as T
     } finally {
       this.resolving.pop()
@@ -119,10 +195,56 @@ export class Container {
     this.instances.set(normalizeKey(target), value)
   }
 
-  /** token 在当前容器里是否可解析（已提供实例、注册值，或 @Injectable(Symbol) / @Controller 登记过） */
-  has(token: Token): boolean {
-    return this.instances.has(token) || definitionValues.has(token) || classes.has(token)
+  /** 写入模块图收集到的 values：不覆盖容器里已有的 provide 覆盖 */
+  applyValues(values: ValueProvider[]): void {
+    for (const { token, value } of values) {
+      const key = normalizeKey(token)
+
+      if (!this.instances.has(key)) {
+        this.instances.set(key, value)
+      }
+    }
   }
+
+  /** token 在当前容器里是否可解析（已提供实例或 @Injectable(Symbol) / @Controller 登记过） */
+  has(token: Token): boolean {
+    return this.instances.has(token) || classes.has(token)
+  }
+
+  /** 调用容器实例化对象的 onModuleInit 钩子（幂等）；应在所有依赖实例化完成后执行 */
+  init(): void {
+    for (const instance of this.created) {
+      if (this.initialized.has(instance)) {
+        continue
+      }
+
+      if (hasHook(instance, 'onModuleInit')) {
+        instance.onModuleInit()
+      }
+
+      this.initialized.add(instance)
+    }
+  }
+
+  /** 按创建逆序调用 onModuleDestroy 钩子并清空缓存，用于优雅关闭 */
+  destroy(): void {
+    for (const instance of [...this.created].reverse()) {
+      if (hasHook(instance, 'onModuleDestroy')) {
+        instance.onModuleDestroy()
+      }
+    }
+
+    this.created.length = 0
+    this.initialized.clear()
+    this.instances.clear()
+  }
+}
+
+function hasHook<K extends 'onModuleInit' | 'onModuleDestroy'>(
+  instance: object,
+  name: K
+): instance is Record<K, () => void> {
+  return typeof (instance as Record<string, unknown>)[name] === 'function'
 }
 
 const defaultContainer = new Container()
@@ -155,12 +277,12 @@ export function resolveClass<T>(target: Ctor<T>): T {
   return activeContainer.resolveClass(target)
 }
 
-/** 注册默认容器的值依赖：测试覆盖实例用；模块级 values 走 registerValue */
+/** 注册默认容器的值依赖：测试覆盖实例用 */
 export function provide<T>(target: Token | Ctor<T>, value: T): void {
   defaultContainer.provide(target, value)
 }
 
-/** 给类分配 token（已分配则复用），同一类始终拿到同一个 token */
+/** 给类分配 token（已分配则复用），同一类始终拿到同一个 token；不视为 @Injectable 声明 */
 export function ensureToken(target: Ctor<unknown>): Token {
   const existing = tokens.get(target)
 
@@ -169,30 +291,37 @@ export function ensureToken(target: Ctor<unknown>): Token {
   }
 
   const token = Symbol(target.name)
-  registerClass(token, target)
+  tokens.set(target, token)
+  classes.set(token, target)
   return token
 }
 
-/** 登记 token 与类的映射，@Injectable 传 Symbol 与自动生成都走这里 */
+/** 登记 token 与类的映射并标记为 @Injectable 声明，@Injectable 与测试里手动注册都走这里 */
 export function registerClass(token: Token, target: Ctor<unknown>): void {
   classes.set(token, target)
   tokens.set(target, token)
+  declared.add(target)
 }
 
-/** 类是否已登记（@Injectable 或 @Controller 标记过） */
+/** 类是否已被 @Injectable 显式标记（provide / resolveClass 不会让它变成可注入声明） */
 export function isInjectable(target: Ctor<unknown>): boolean {
-  return tokens.has(target)
+  return declared.has(target)
 }
 
-/** 启动期校验：@Inject 引用的类必须标记 @Injectable，非类依赖必须已经注册（定义或容器提供） */
-export function validateDependencies(container: Container = defaultContainer): void {
+/** 启动期校验：@Inject 引用的类必须标记 @Injectable 且在模块图可达的 providers 中，非类依赖必须已在容器注册 */
+export function validateDependencies(container: Container, providers: Set<Ctor<unknown>>): void {
   for (const getTarget of requestedDependencies) {
     const target = getTarget()
 
     if (typeof target === 'function') {
-      if (!tokens.has(target)) {
+      if (!isInjectable(target)) {
         throw new Error(`[di] ${target.name} 被 @Inject 引用，但未标记 @Injectable`)
       }
+
+      if (!providers.has(target)) {
+        throw new Error(`[di] ${target.name} 被 @Inject 引用，但未在模块图的 providers 中声明`)
+      }
+
       continue
     }
 

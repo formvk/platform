@@ -1,13 +1,12 @@
 import { join } from 'node:path'
 
+import { AppError, provide } from '@platform/hono'
 import { sql } from 'drizzle-orm'
 import { migrate } from 'drizzle-orm/pglite/migrator'
 import type { Db } from 'server/db'
 import { createDb } from 'server/db'
-import { provide } from 'server/decorators'
 import { ClockSymbol } from 'server/lib/clock'
 import { SessionTokenSymbol } from 'server/lib/token'
-import { AppError } from 'server/shared/errors'
 
 import { AuthRepository } from '../auth.repository'
 import { AuthService } from '../auth.service'

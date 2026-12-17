@@ -1,4 +1,4 @@
-import { Module } from 'server/decorators'
+import { Module } from '@platform/hono'
 
 import { HealthController } from './health.controller'
 import { HealthService } from './health.service'

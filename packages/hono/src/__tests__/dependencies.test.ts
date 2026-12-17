@@ -1,7 +1,6 @@
 import { Hono } from 'hono'
-import type { AppEnv } from 'server/shared/context'
 
-import { Controller, Get, Inject, mountControllers } from '..'
+import { Controller, Get, Inject, Module, createRoot } from '..'
 
 /** 没有 @Injectable 的类被 @Inject 引用 */
 class MissingDep {}
@@ -17,6 +16,11 @@ export class MissingDepController {
   }
 }
 
+@Module({ controllers: [MissingDepController] })
+export class MissingDepModule {}
+
 test('@Inject 引用未标记 @Injectable 的类时启动报错', () => {
-  expect(() => mountControllers(new Hono<AppEnv>(), '/api')).toThrow('MissingDep 被 @Inject 引用，但未标记 @Injectable')
+  const root = createRoot(new Hono(), '/api')
+
+  expect(() => root.mount(MissingDepModule)).toThrow('MissingDep 被 @Inject 引用，但未标记 @Injectable')
 })

@@ -1,4 +1,4 @@
-import { Module } from 'server/decorators'
+import { Module } from '@platform/hono'
 import { ClockSymbol, systemClock } from 'server/lib/clock'
 import { SessionTokenSymbol, createSessionToken } from 'server/lib/token'
 

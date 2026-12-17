@@ -1,4 +1,4 @@
-import { Controller, Get, Inject } from 'server/decorators'
+import { Controller, Get, Inject } from '@platform/hono'
 
 import { HealthService } from './health.service'
 

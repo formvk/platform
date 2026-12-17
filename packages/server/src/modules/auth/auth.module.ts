@@ -1,4 +1,4 @@
-import { Module } from 'server/decorators'
+import { Module } from '@platform/hono'
 
 import { AuthController } from './auth.controller'
 import { AuthRepository } from './auth.repository'

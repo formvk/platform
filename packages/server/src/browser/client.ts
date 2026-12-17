@@ -237,7 +237,7 @@ async function createApp(): Promise<Hono<AppEnv>> {
   await db.$client.waitReady
   await migrate(db, migrations)
 
-  return createServerApp()
+  return createServerApp().app
 }
 
 async function execute(url: string, init: LocalServerRequestInit): Promise<LocalServerResponse> {

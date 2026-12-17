@@ -1,7 +1,6 @@
+import { readBearerToken, resolveClass } from '@platform/hono'
 import type { MiddlewareHandler } from 'hono'
-import { resolveClass } from 'server/decorators'
 import type { AppEnv } from 'server/shared/context'
-import { readBearerToken } from 'server/shared/http'
 
 import { AuthService } from './auth.service'
 

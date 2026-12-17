@@ -1,9 +1,9 @@
 import type { Context, MiddlewareHandler } from 'hono'
-import { AppError } from 'server/shared/errors'
 import type { ZodType } from 'zod'
 
 import type { Ctor } from './di'
 import { ensureToken } from './di'
+import { AppError } from './errors'
 import type { MethodInput, RouteRecord } from './route-state'
 import { controllerMiddlewares, controllers, methodInputs, methodMiddlewares, methodRoutes } from './route-state'
 

@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@electric-sql/pglite": "catalog:",
+    "@platform/hono": "workspace:*",
     "@platform/types": "workspace:*",
     "@proj-airi/drizzle-orm-browser-migrator": "catalog:",
     "drizzle-orm": "catalog:",

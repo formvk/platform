@@ -1,13 +1,14 @@
 import { join } from 'node:path'
 
+import { Body, Container, Controller, Get, Module, Post, Query, Use } from '@platform/hono'
 import type { ApiResponse, AuthSession } from '@platform/types'
 import { migrate } from 'drizzle-orm/pglite/migrator'
 import type { Context } from 'hono'
 import { z } from 'zod'
 
 import { createServerApp } from '../app'
+import { AppModule } from '../app.module'
 import { createDb, setDb } from '../db'
-import { Body, Controller, Get, Post, Query, Use } from '../decorators'
 
 /** 用内存 PGlite 跑真实迁移，覆盖 dto 校验、service、仓储与错误映射 */
 const MIGRATIONS_FOLDER = join(import.meta.dirname, '..', 'db', 'migrations')
@@ -54,13 +55,19 @@ export class ProbeController {
   }
 }
 
-let app: ReturnType<typeof createServerApp>
+@Module({ controllers: [ProbeController] })
+export class ProbeModule {}
+
+@Module({ imports: [AppModule, ProbeModule] })
+export class TestAppModule {}
+
+let app: ReturnType<typeof createServerApp>['app']
 
 beforeAll(async () => {
   const db = createDb()
   await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER })
   setDb(db)
-  app = createServerApp()
+  app = createServerApp(new Container(), TestAppModule).app
 })
 
 async function postJson(path: string, body: unknown, token?: string): Promise<Response> {

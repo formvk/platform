@@ -604,6 +604,18 @@ importers:
         specifier: 'catalog:'
         version: 19.3.1
 
+  packages/hono:
+    dependencies:
+      '@platform/types':
+        specifier: workspace:*
+        version: link:../types
+      hono:
+        specifier: 'catalog:'
+        version: 4.13.27
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
+
   packages/hooks:
     dependencies:
       react:
@@ -669,6 +681,9 @@ importers:
       '@electric-sql/pglite':
         specifier: 'catalog:'
         version: 0.6.3
+      '@platform/hono':
+        specifier: workspace:*
+        version: link:../hono
       '@platform/types':
         specifier: workspace:*
         version: link:../types
