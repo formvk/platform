@@ -13,8 +13,12 @@ export class OrphanController {
 @Module({})
 export class EmptyModule {}
 
-test('控制器未在任何 @Module 的 controllers 中声明时启动报错', () => {
-  const root = createRoot(new Hono(), '/api')
+test('未加入当前模块图的控制器不参与挂载校验，也不会被挂载', async () => {
+  const app = new Hono()
+  const root = createRoot(app, '/api')
 
-  expect(() => root.mount(EmptyModule)).toThrow('OrphanController 未在任何 @Module 的 controllers 中声明')
+  expect(() => root.mount(EmptyModule)).not.toThrow()
+
+  const response = await app.request('/api/orphan')
+  expect(response.status).toBe(404)
 })

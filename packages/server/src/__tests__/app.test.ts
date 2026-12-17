@@ -238,6 +238,16 @@ test('非法数据源标识返回 400 统一信封', async () => {
   })
 })
 
+test('未命中的路径与方法返回 404 统一信封', async () => {
+  const unknownPath = await app.request('/api/not-exists')
+  expect(unknownPath.status).toBe(404)
+  await expect(unknownPath.json()).resolves.toEqual({ code: 404, message: '接口不存在', data: null })
+
+  const wrongMethod = await app.request('/api/hello', { method: 'POST' })
+  expect(wrongMethod.status).toBe(404)
+  await expect(wrongMethod.json()).resolves.toEqual({ code: 404, message: '接口不存在', data: null })
+})
+
 test('控制器级 @Use 中间件在路由处理前执行', async () => {
   const response = await app.request('/api/probe')
 

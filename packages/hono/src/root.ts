@@ -1,35 +1,42 @@
 import type { Env, Hono, MiddlewareHandler } from 'hono'
 
 import type { Ctor } from './di'
-import { Container, collectModuleGraph, isDeclaredController, validateDependencies } from './di'
+import { Container, collectModuleGraph, validateDependencies } from './di'
 import { ok } from './http'
 import { bindRequestContainer } from './request-context'
-import { controllerMiddlewares, controllers, joinPath, methodInputs, methodMiddlewares } from './route-state'
+import {
+  controllerMiddlewares,
+  controllers,
+  joinPath,
+  methodInputs,
+  methodMiddlewares,
+  methodRoutes,
+} from './route-state'
 
 /** 路由是运行期拼出来的，Hono 的 variadic 泛型推不出具体路径，这里只保留最小必要签名 */
 type RouteRegistrar = (method: string, path: string, ...handlers: MiddlewareHandler[]) => void
 
 const INPUT_LABELS = { body: '@Body', query: '@Query' } as const
 
-/** @Body / @Query / @Use 只能用在带路由的 @Controller 方法上，用错位置在启动时直接报错 */
-function assertDecoratorUsage(): void {
-  const handlers = new Set<Function>()
+/** @Body / @Query / @Use 只能用在带路由的 @Controller 方法上：只扫描当前模块图可达控制器，避免跨模块图误报 */
+function assertControllerDecoratorUsage(target: Ctor<unknown>): void {
+  const prototype = target.prototype as Record<string, unknown>
 
-  for (const { routes } of controllers.values()) {
-    for (const { handler } of routes) {
-      handlers.add(handler)
+  for (const key of Object.getOwnPropertyNames(prototype)) {
+    const handler = prototype[key]
+
+    if (typeof handler !== 'function' || methodRoutes.has(handler)) {
+      continue
     }
-  }
 
-  for (const [handler, inputs] of methodInputs) {
-    if (!handlers.has(handler)) {
+    const inputs = methodInputs.get(handler)
+
+    if (inputs?.length) {
       const labels = inputs.map(input => INPUT_LABELS[input.source]).join('、')
       throw new Error(`[router] ${labels} 只能用在 @Controller 的路由方法上：${handler.name}`)
     }
-  }
 
-  for (const handler of methodMiddlewares.keys()) {
-    if (!handlers.has(handler)) {
+    if (methodMiddlewares.has(handler)) {
       throw new Error(`[router] @Use 只能用在 @Controller 的路由方法上：${handler.name}`)
     }
   }
@@ -40,15 +47,6 @@ function bindRequestRoute(container: Container): MiddlewareHandler {
   return async (context, next) => {
     bindRequestContainer(context, container)
     await next()
-  }
-}
-
-/** 已注册控制器必须在某个 @Module 的 controllers 中声明，避免声明了 @Controller 却忘记写进模块 */
-function assertControllersDeclared(): void {
-  for (const controller of controllers.keys()) {
-    if (!isDeclaredController(controller)) {
-      throw new Error(`[router] ${controller.name} 未在任何 @Module 的 controllers 中声明`)
-    }
   }
 }
 
@@ -70,9 +68,12 @@ function mountModule<E extends Env>(app: Hono<E>, base: string, rootModule: Ctor
   const graph = collectModuleGraph(rootModule)
 
   container.applyValues(graph.values)
-  validateDependencies(container, graph.providers)
-  assertDecoratorUsage()
-  assertControllersDeclared()
+  validateDependencies(container, graph)
+
+  for (const target of graph.controllers) {
+    assertControllerDecoratorUsage(target)
+  }
+
   eagerInstantiate(container, graph.providers)
 
   const registeredRoutes = new Map<string, string>()
@@ -82,7 +83,7 @@ function mountModule<E extends Env>(app: Hono<E>, base: string, rootModule: Ctor
     const record = controllers.get(target)
 
     if (!record) {
-      continue
+      throw new Error(`[router] ${target.name} 未标记 @Controller`)
     }
 
     const { prefix, routes } = record
@@ -125,15 +126,15 @@ function mountModule<E extends Env>(app: Hono<E>, base: string, rootModule: Ctor
     }
   }
 
-  // 全部校验通过后再注册路由，避免中途抛错留下半截路由
+  // 所有 provider / controller 实例化完成后、注册路由前统一触发 onModuleInit，
+  // 这样初始化失败时不会在 app 上留下已注册路由
+  container.init()
+
   const register = app.on as unknown as RouteRegistrar
 
   for (const { method, fullPath, handlers } of pending) {
     register(method, fullPath, ...handlers)
   }
-
-  // 所有 provider / controller 实例化完成后统一触发 onModuleInit
-  container.init()
 }
 
 export interface Root {
@@ -158,7 +159,18 @@ export function createRoot<E extends Env>(app: Hono<E>, base: string): Root {
         throw new Error(`[root] ${prefix} 已挂载模块，不能重复 mount`)
       }
 
-      mountModule(app, prefix, rootModule, container)
+      try {
+        mountModule(app, prefix, rootModule, container)
+      } catch (error) {
+        // 挂载失败时销毁本次已实例化的对象，避免 onModuleDestroy 不触发、资源泄漏
+        try {
+          container.destroy()
+        } catch (cleanupError) {
+          console.error('[root] 挂载失败后清理容器出错', cleanupError)
+        }
+        throw error
+      }
+
       mounted = true
     },
   }

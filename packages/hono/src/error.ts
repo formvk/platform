@@ -1,4 +1,4 @@
-import type { ErrorHandler } from 'hono'
+import type { ErrorHandler, NotFoundHandler } from 'hono'
 
 import type { AppErrorCode } from './errors'
 import { AppError } from './errors'
@@ -22,3 +22,6 @@ export const errorHandler: ErrorHandler = (error, context) => {
   console.error('[server] 未处理异常', error)
   return context.json(fail(500, '服务器内部错误'), 500)
 }
+
+/** 未命中路由（含方法不匹配）统一返回 404 信封，避免 Hono 默认纯文本响应破坏接口约定 */
+export const notFoundHandler: NotFoundHandler = context => context.json(fail(404, '接口不存在'), 404)

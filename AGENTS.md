@@ -77,7 +77,7 @@ src/
   root.ts                 createRoot：创建根路由 Root，mount 按模块图直接往 app 注册路由、绑定中间件容器、启动预热与生命周期（与父应用共享中间件链和请求上下文）
   errors.ts               AppError / AppErrorCode
   http.ts                 ok / fail 统一信封与 readBearerToken
-  error.ts                errorHandler：AppError 按码映射状态码，其余统一 500
+  error.ts                errorHandler：AppError 按码映射状态码，其余统一 500；notFoundHandler：未命中路由返回 404 统一信封
   index.ts                barrel
 ```
 
@@ -87,10 +87,11 @@ src/
 - 参数校验用方法装饰器：`@Body(registerDto)` 读请求体（只能用于 POST / PUT，误用在 GET / DELETE 会在启动时报错），`@Query(listDto)` 读查询参数（GET / DELETE 用它，query 值都是字符串，需要数字等类型时在 schema 里用 `z.coerce`）。挂载时先跑 zod `safeParse`，失败抛 `INVALID_INPUT`（取第一条 issue 的 message）。解析结果按装饰器书写顺序排在方法参数最前面，其后依次是 `context` 与 `next`：只用 `@Query` 写成 `search(query: KeywordQuery)`，只用 `@Body` 写成 `register(input: RegisterInput, context: Context)`，两个都用则写成 `mix(query: KeywordQuery, input: RegisterInput, context: Context)`。同一方法上 `@Body` / `@Query` 各只能用一次，且只能用在 `@Controller` 的路由方法上，用错位置启动时报错。
 - 控制器方法只返回业务数据（如 `return this.service.getSummary()`），`@platform/hono` 的挂载层统一包成 `{ code: 0, message: 'ok', data }` 并 `context.json()`，不要手写信封；需要非 200 状态码时在方法里 `context.status(201)`，挂载层会沿用该状态码。错误仍抛 `AppError`，由 `onError` 映射。
 - 中间件：`@Use(...middlewares)` 写在控制器上作用于该控制器全部路由，写在方法上只作用于该路由，执行顺序为「控制器级 → 方法级 → 路由处理函数」。全局中间件直接在 `app.ts` 里 `app.use('/api/*', ...)`（必须写在 `root.mount` 之前）。中间件里要用 service 时通过 `resolveFromContext(context, AuthService)` 取实例（不要用模块级 `resolveClass`，它在 `await` 之后会落到默认容器），不要在装饰器参数里 new；需要把数据交给控制器时用 `context.set('user', user)`，类型来自 `shared/context.ts` 的 `AppEnv`，控制器参数写 `AppContext`、用 `context.get('user')` 读取（鉴权见 `modules/auth/auth.middleware.ts`）。
-- 模块图与生命周期：`@Module({ imports })` 的每一项必须先用 `@Module` 声明；`root.mount` 从根模块（`createServerApp` 默认 `AppModule`）沿 `imports` 递归收集可达模块的 `providers / controllers / values`，只挂载可达模块的 `controllers`、只预热可达模块的 `providers`（没被注入的也会构造，暴露启动期错误）、只应用可达模块的 `values`；没被 import 的模块不会生效。预热完成后调用实例的 `onModuleInit()`；关闭时 `container.destroy()` 按创建逆序调用 `onModuleDestroy()`（只针对容器实例化的对象，`provide` 的外部实例不接管），`apps/server` 的关闭函数里在关闭 HTTP 服务后调用 `container.destroy()` 再 `closeDb()`。
-- 启动期校验：`root.mount` 挂载前统一检查——`@Inject` 引用的类必须标记 `@Injectable` 且在模块图可达的 `providers` 中、非类依赖必须已在 `@Module.values` 或容器注册、循环依赖会报出依赖链、每个已注册 `@Controller` 必须在某个 `@Module.controllers` 中声明、同一 `method + path` 不允许重复注册、同一方法只能声明一个路由装饰器（类定义时即报错）、`@Body` / `@Query` / `@Use` 只能用于 `@Controller` 的路由方法；`@Module` 在声明时校验 `imports` 均已用 `@Module` 声明、`providers` 带 `@Injectable`、`controllers` 带 `@Controller`。确需保留环路时，在环的一方写 `@Inject(forwardRef(() => Xxx))` 显式标记延迟注入（字段首次访问时才解析真实实例，类依赖与函数型 token 都可用），未用 `forwardRef` 的环仍会在启动时报错。
+- 模块图与生命周期：`@Module({ imports })` 的每一项必须先用 `@Module` 声明；`root.mount` 从根模块（`createServerApp` 默认 `AppModule`）沿 `imports` 递归收集可达模块的 `providers / controllers / values`，只挂载可达模块的 `controllers`、只预热可达模块的 `providers`（没被注入的也会构造，暴露启动期错误）、只应用可达模块的 `values`；没被 import 的模块不会生效。预热完成后、注册路由前调用实例的 `onModuleInit()`；关闭时 `container.destroy()` 按创建逆序调用 `onModuleDestroy()`（只针对容器实例化的对象，`provide` 的外部实例不接管；单个钩子抛错时仍会继续清理其余实例并清空缓存，最终再抛错），`apps/server` 的关闭函数里在关闭 HTTP 服务后调用 `container.destroy()` 再 `closeDb()`。`root.mount` 任一步骤失败（校验、实例化、`onModuleInit`）时会清理已实例化容器并保持原有错误抛出，且失败前不会在 app 上留下已注册路由。
+- 启动期校验：`root.mount` 挂载前统一检查——`@Inject` 引用的类必须标记 `@Injectable` 且在**当前模块图**可达的 `providers` 中、非类依赖必须已在 `@Module.values` 或容器注册、循环依赖会报出依赖链、同一 `method + path` 在当前模块图内不允许重复注册、同一方法只能声明一个路由装饰器（类定义时即报错）、`@Body` / `@Query` / `@Use` 只能用于当前模块图可达 `@Controller` 的路由方法；`@Module` 在声明时校验 `imports` 均已用 `@Module` 声明、`providers` 带 `@Injectable`、`controllers` 带 `@Controller`。确需保留环路时，在环的一方写 `@Inject(forwardRef(() => Xxx))` 显式标记延迟注入（字段首次访问时才解析真实实例，类依赖与函数型 token 都可用），未用 `forwardRef` 的环仍会在启动时报错。
+- 元数据隔离：`@Controller` / `@Injectable` / `@Inject` / `@Use` / 路由装饰器写下的元数据挂在类或方法自身上（类元数据随 SWC 装饰器 `context.metadata` 流转后归档到 `WeakMap`），`@Module` 声明也是 `WeakMap`；容器与校验只读取当前模块图可达的类和控制器，未挂载的模块/类不会影响其他 `root`，也不会被定义表长期强引用（`Symbol.for` 注册的全局 token 例外，走独立 Map 保证可查）。`@Inject` 依赖在 `@Injectable` / `@Controller` 类装饰器阶段归档到类上，校验不再扫描全局列表；未加入任何 `@Module` 的 `@Controller` 不会被挂载，也不做全局孤立报错。
 - 只有 `db/index.ts` 可以 import `@electric-sql/pglite` 与 `drizzle-orm/pglite`；`db` 层感知 SQL，其余层只看到记录结构。
-- 请求校验用 zod（`*.dto.ts`），错误统一抛 `@platform/hono` 的 `AppError`，由 `@platform/hono` 的 `errorHandler` 映射成 400 / 401 / 404 / 409。
+- 请求校验用 zod（`*.dto.ts`），错误统一抛 `@platform/hono` 的 `AppError`，由 `@platform/hono` 的 `errorHandler` 映射成 400 / 401 / 404 / 409；未命中路由与方法不匹配由 `notFoundHandler` 返回 `{ code: 404, message: '接口不存在', data: null }`（`createServerApp` 已注册 `app.notFound(notFoundHandler)`）。
 - 新增业务模块：复制 `modules/auth/` 结构（controller 用 `@Controller('前缀')` + `@Get` 声明路由，module 用 `@Module` 声明 provider），在 `db/schema.ts` 补 schema 导出、在 `app.module.ts` 的 `imports` 里引入模块，然后跑一次迁移生成。
 
 ### 边界与演进（低代码 + 多表）

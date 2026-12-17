@@ -2,7 +2,7 @@ import type { Context, MiddlewareHandler } from 'hono'
 import type { ZodType } from 'zod'
 
 import type { Ctor } from './di'
-import { ensureToken } from './di'
+import { collectClassDependencies, ensureToken } from './di'
 import { AppError } from './errors'
 import type { MethodInput, RouteRecord } from './route-state'
 import { controllerMiddlewares, controllers, methodInputs, methodMiddlewares, methodRoutes } from './route-state'
@@ -54,9 +54,10 @@ export function Query<T>(schema: ZodType<T>) {
 
 /** 声明控制器前缀，并把成员方法上的 @Get / @Post 等收集成路由表 */
 export function Controller(prefix = '') {
-  return <T extends Ctor<unknown>>(target: T): T => {
+  return <T extends Ctor<unknown>>(target: T, context?: ClassDecoratorContext): T => {
     // 控制器不需要 @Injectable，这里直接登记为可解析的单例
     ensureToken(target)
+    collectClassDependencies(target, context?.metadata)
     const prototype = target.prototype as Record<string, unknown>
     const routes: RouteRecord[] = []
 

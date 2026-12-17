@@ -26,16 +26,16 @@ export interface MethodInput {
 export const methodRoutes = new WeakMap<Function, { method: HttpMethod; path: string }>()
 
 /** @Body / @Query 标记的方法 → 入参解析器，按装饰器书写顺序排列 */
-export const methodInputs = new Map<Function, MethodInput[]>()
+export const methodInputs = new WeakMap<Function, MethodInput[]>()
 
 /** 控制器 → 控制器级中间件（@Use） */
 export const controllerMiddlewares = new WeakMap<Ctor<unknown>, MiddlewareHandler[]>()
 
 /** 方法 → 方法级中间件（@Use 写在方法上，只作用于该路由） */
-export const methodMiddlewares = new Map<Function, MiddlewareHandler[]>()
+export const methodMiddlewares = new WeakMap<Function, MiddlewareHandler[]>()
 
-/** 已声明前缀与路由表的控制器，@Controller 写入，createRoot 挂载时读取 */
-export const controllers = new Map<Ctor<unknown>, ControllerRecord>()
+/** 已声明前缀与路由表的控制器，@Controller 写入，createRoot 挂载时读取；弱引用键避免持有动态类 */
+export const controllers = new WeakMap<Ctor<unknown>, ControllerRecord>()
 
 /** /api + /admin + /stats → /api/admin/stats，空段自动忽略 */
 export function joinPath(...parts: string[]): string {
