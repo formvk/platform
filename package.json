@@ -28,6 +28,7 @@
     "@module-federation/vite": "catalog:",
     "@rollup/plugin-swc": "catalog:",
     "@swc/core": "catalog:",
+    "@swc/helpers": "catalog:",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",

@@ -1,0 +1,111 @@
+import type { Context, MiddlewareHandler } from 'hono'
+import { AppError } from 'server/shared/errors'
+import type { ZodType } from 'zod'
+
+import type { Ctor } from './di'
+import { ensureToken } from './di'
+import type { MethodInput, RouteRecord } from './route-state'
+import { controllerMiddlewares, controllers, methodInputs, methodMiddlewares, methodRoutes } from './route-state'
+
+/** @Get() 表示控制器前缀本身；路径不带前导 /，传了也会被 joinPath 归一 */
+function createRouteDecorator(method: RouteRecord['method']) {
+  return (path = '') =>
+    (value: Function, _context: ClassMethodDecoratorContext): void => {
+      methodRoutes.set(value, { method, path })
+    }
+}
+
+export const Get = createRouteDecorator('GET')
+export const Post = createRouteDecorator('POST')
+export const Put = createRouteDecorator('PUT')
+export const Delete = createRouteDecorator('DELETE')
+
+/** 入参装饰器：同一方法上每种入参只能声明一次，解析结果按书写顺序排在方法参数最前面 */
+function createInputDecorator(source: MethodInput['source'], load: MethodInput['load']) {
+  const label = source === 'body' ? '@Body' : '@Query'
+
+  return (value: Function, context: ClassMethodDecoratorContext): void => {
+    const inputs = methodInputs.get(value) ?? []
+
+    if (inputs.some(input => input.source === source)) {
+      throw new Error(`[decorators] ${String(context.name)} 上 ${label} 只能使用一次`)
+    }
+
+    // 装饰器自下而上执行，unshift 让参数顺序与书写顺序一致
+    inputs.unshift({ source, load })
+    methodInputs.set(value, inputs)
+  }
+}
+
+/** 校验请求体：解析结果作为方法第一个参数（与其他入参装饰器按书写顺序排列） */
+export function Body<T>(schema: ZodType<T>) {
+  return createInputDecorator('body', async context => validate(schema, await readJson(context)))
+}
+
+/** 校验查询参数：GET / DELETE 用它，query 值都是字符串，需要类型转换时在 schema 里用 z.coerce */
+export function Query<T>(schema: ZodType<T>) {
+  return createInputDecorator('query', async context => validate(schema, context.req.query()))
+}
+
+/** 声明控制器前缀，并把成员方法上的 @Get / @Post 等收集成路由表 */
+export function Controller(prefix = '') {
+  return <T extends Ctor<unknown>>(target: T): T => {
+    // 控制器不需要 @Injectable，这里直接登记为可解析的单例
+    ensureToken(target)
+    const prototype = target.prototype as Record<string, unknown>
+    const routes: RouteRecord[] = []
+
+    for (const key of Object.getOwnPropertyNames(prototype)) {
+      const handler = prototype[key]
+
+      if (typeof handler !== 'function') {
+        continue
+      }
+
+      const route = methodRoutes.get(handler)
+
+      if (route) {
+        routes.push({ ...route, key, handler })
+      }
+    }
+
+    // 静态路径优先于参数路径，避免 @Get(':id') 抢掉 @Get('search') 这类同级静态路由
+    routes.sort((a, b) => Number(a.path.includes(':')) - Number(b.path.includes(':')))
+
+    controllers.set(target, { prefix, routes })
+    return target
+  }
+}
+
+/** 中间件：写在控制器上作用于所有路由，写在方法上只作用于该路由，均按传入顺序执行 */
+export function Use(...middlewares: MiddlewareHandler[]) {
+  return (target: Function, context: ClassDecoratorContext | ClassMethodDecoratorContext): void => {
+    if (context.kind === 'class') {
+      controllerMiddlewares.set(target as Ctor<unknown>, middlewares)
+      return
+    }
+
+    // 装饰器自下而上执行，unshift 让执行顺序与书写顺序一致
+    methodMiddlewares.set(target, [...middlewares, ...(methodMiddlewares.get(target) ?? [])])
+  }
+}
+
+/** 请求体缺失或不是 JSON 时返回 undefined，交给 zod 决定是否报错 */
+async function readJson(context: Context): Promise<unknown> {
+  try {
+    return await context.req.json()
+  } catch {
+    return undefined
+  }
+}
+
+/** 统一的校验出口：失败取第一条 issue 的 message，与其他业务错误走同一套错误映射 */
+function validate<T>(schema: ZodType<T>, raw: unknown): T {
+  const result = schema.safeParse(raw)
+
+  if (!result.success) {
+    throw new AppError('INVALID_INPUT', result.error.issues[0]?.message ?? '请求参数有误')
+  }
+
+  return result.data
+}

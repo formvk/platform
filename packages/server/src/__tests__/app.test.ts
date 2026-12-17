@@ -2,16 +2,59 @@ import { join } from 'node:path'
 
 import type { ApiResponse, AuthSession } from '@platform/types'
 import { migrate } from 'drizzle-orm/pglite/migrator'
-import type { Hono } from 'hono'
+import type { Context } from 'hono'
+import { z } from 'zod'
 
 import { createServerApp } from '../app'
 import { createDb, setDb } from '../db'
-import type { AuthEnv } from '../middleware/auth'
+import { Body, Controller, Get, Post, Query, Use } from '../decorators'
 
 /** 用内存 PGlite 跑真实迁移，覆盖 dto 校验、service、仓储与错误映射 */
 const MIGRATIONS_FOLDER = join(import.meta.dirname, '..', 'db', 'migrations')
 
-let app: Hono<AuthEnv>
+/** 验证控制器级与方法级 @Use 中间件、动态路由参数：测试控制器会与真实控制器一起被自动挂载 */
+@Controller('probe')
+@Use(async (context, next) => {
+  context.header('x-probe', 'hit')
+  await next()
+})
+export class ProbeController {
+  @Get()
+  ping() {
+    return { message: 'pong' }
+  }
+
+  @Get(':id')
+  detail(context: Context) {
+    return { id: context.req.param('id') }
+  }
+
+  @Get('search')
+  @Query(z.object({ keyword: z.string('请输入关键词').min(1, '请输入关键词') }))
+  search(query: { keyword: string }) {
+    return { keyword: query.keyword }
+  }
+
+  // 方法级 @Use 只作用于该路由
+  @Get('scoped')
+  @Use(async (context, next) => {
+    context.header('x-scoped', 'yes')
+    await next()
+  })
+  scoped() {
+    return { scoped: true }
+  }
+
+  // @Query 与 @Body 同时使用时，参数按装饰器书写顺序排列，context 排在它们后面
+  @Post('mix')
+  @Query(z.object({ page: z.coerce.number() }))
+  @Body(z.object({ title: z.string() }))
+  mix(query: { page: number }, body: { title: string }, context: Context) {
+    return { page: query.page, title: body.title, method: context.req.method }
+  }
+}
+
+let app: ReturnType<typeof createServerApp>
 
 beforeAll(async () => {
   const db = createDb()
@@ -116,5 +159,58 @@ test('GET /api/admin/stats 读取迁移种入的概览数据', async () => {
     code: 0,
     message: 'ok',
     data: { users: 128, forms: 36, submissions: 12048 },
+  })
+})
+
+test('控制器级 @Use 中间件在路由处理前执行', async () => {
+  const response = await app.request('/api/probe')
+
+  expect(response.status).toBe(200)
+  expect(response.headers.get('x-probe')).toBe('hit')
+  await expect(response.json()).resolves.toEqual({ code: 0, message: 'ok', data: { message: 'pong' } })
+})
+
+test('方法级 @Use 只作用于自身路由，控制器级中间件同时生效', async () => {
+  const scoped = await app.request('/api/probe/scoped')
+
+  expect(scoped.status).toBe(200)
+  expect(scoped.headers.get('x-probe')).toBe('hit')
+  expect(scoped.headers.get('x-scoped')).toBe('yes')
+
+  const other = await app.request('/api/probe/search?keyword=abc')
+  expect(other.headers.get('x-scoped')).toBeNull()
+})
+
+test('动态路由参数通过 context.req.param 读取', async () => {
+  const response = await app.request('/api/probe/42')
+
+  expect(response.status).toBe(200)
+  await expect(response.json()).resolves.toEqual({ code: 0, message: 'ok', data: { id: '42' } })
+})
+
+test('@Query 解析查询参数，非法时返回 400', async () => {
+  const found = await app.request('/api/probe/search?keyword=abc')
+
+  expect(found.status).toBe(200)
+  await expect(found.json()).resolves.toEqual({ code: 0, message: 'ok', data: { keyword: 'abc' } })
+
+  const missing = await app.request('/api/probe/search')
+
+  expect(missing.status).toBe(400)
+  await expect(missing.json()).resolves.toEqual({ code: 400, message: '请输入关键词', data: null })
+})
+
+test('@Query 与 @Body 同时使用时按书写顺序传参，context 与 next 排在后面', async () => {
+  const response = await app.request('/api/probe/mix?page=2', {
+    method: 'POST',
+    body: JSON.stringify({ title: 'hello' }),
+    headers: { 'content-type': 'application/json' },
+  })
+
+  expect(response.status).toBe(200)
+  await expect(response.json()).resolves.toEqual({
+    code: 0,
+    message: 'ok',
+    data: { page: 2, title: 'hello', method: 'POST' },
   })
 })

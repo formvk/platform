@@ -4,6 +4,9 @@ import { sql } from 'drizzle-orm'
 import { migrate } from 'drizzle-orm/pglite/migrator'
 import type { Db } from 'server/db'
 import { createDb } from 'server/db'
+import { provide } from 'server/decorators'
+import { ClockSymbol } from 'server/lib/clock'
+import { SessionTokenSymbol } from 'server/lib/token'
 import { AppError } from 'server/shared/errors'
 
 import { AuthRepository } from '../auth.repository'
@@ -27,14 +30,16 @@ beforeEach(async () => {
 
   now = new Date('2026-01-01T00:00:00.000Z')
   tokenSeed = 0
-  service = new AuthService({
-    repository: new AuthRepository(db),
-    clock: { now: () => now },
-    createToken: () => {
-      tokenSeed += 1
-      return `token-${tokenSeed}`
-    },
+
+  // 测试不启动模块，直接覆盖容器里的依赖：内存库 + 可控时钟 + 自增 token
+  provide(AuthRepository, new AuthRepository(db))
+  provide(ClockSymbol, { now: () => now })
+  provide(SessionTokenSymbol, () => {
+    tokenSeed += 1
+    return `token-${tokenSeed}`
   })
+
+  service = new AuthService()
 })
 
 test('注册写入用户与会话，密码以 PBKDF2 哈希存储', async () => {

@@ -1,0 +1,60 @@
+import type { Hono, MiddlewareHandler } from 'hono'
+import type { AppEnv } from 'server/shared/context'
+import { ok } from 'server/shared/http'
+
+import { resolveClass } from './di'
+import { controllerMiddlewares, controllers, joinPath, methodInputs, methodMiddlewares } from './route-state'
+
+/** 路由是运行期拼出来的，Hono 的 variadic 泛型推不出具体路径，这里只保留最小必要签名 */
+type RouteRegistrar = (method: string, path: string, ...handlers: MiddlewareHandler[]) => void
+
+const INPUT_LABELS = { body: '@Body', query: '@Query' } as const
+
+/** @Body / @Query 只能用在带路由的 @Controller 方法上，用错位置在启动时直接报错 */
+function assertInputsInControllers(): void {
+  const handlers = new Set<Function>()
+
+  for (const { routes } of controllers.values()) {
+    for (const { handler } of routes) {
+      handlers.add(handler)
+    }
+  }
+
+  for (const [handler, inputs] of methodInputs) {
+    if (!handlers.has(handler)) {
+      const labels = inputs.map(input => INPUT_LABELS[input.source]).join('、')
+      throw new Error(`[router] ${labels} 只能用在 @Controller 的路由方法上：${handler.name}`)
+    }
+  }
+}
+
+/** 按 @Controller 前缀 + 方法装饰器路径把控制器挂到 Hono，实例由 @Inject 容器装配 */
+export function mountControllers(app: Hono<AppEnv>, base: string): void {
+  assertInputsInControllers()
+
+  const register = app.on as unknown as RouteRegistrar
+
+  for (const [target, { prefix, routes }] of controllers) {
+    const instance = resolveClass(target) as Record<string, (...args: unknown[]) => unknown>
+
+    for (const { method, path, key, handler } of routes) {
+      const inputs = methodInputs.get(handler) ?? []
+      // 控制器级中间件在前，方法级中间件在后，最后才是路由处理函数
+      const middlewares = [...(controllerMiddlewares.get(target) ?? []), ...(methodMiddlewares.get(handler) ?? [])]
+
+      // GET / DELETE 没有请求体，误用 @Body 会在启动时直接暴露
+      if (inputs.some(input => input.source === 'body') && (method === 'GET' || method === 'DELETE')) {
+        throw new Error(`[router] ${target.name}.${key} 是 ${method} 请求，请改用 @Query`)
+      }
+
+      register(method, joinPath(base, prefix, path), ...middlewares, async (context, next) => {
+        // 入参按装饰器书写顺序排在前面，之后依次是 context 与 next
+        const args = await Promise.all(inputs.map(input => input.load(context)))
+        const result = await instance[key](...args, context, next)
+
+        // 控制器只返回业务数据，信封与状态码在这里统一处理
+        return context.json(ok(result))
+      })
+    }
+  }
+}

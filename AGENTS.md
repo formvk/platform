@@ -46,32 +46,39 @@ portal → 运行时通过模块联邦加载 apps/* 暴露的 ./App（不依赖 
 
 ```
 src/
-  app.ts                  装配 Hono：挂 middleware 与各模块路由，返回 createServerApp()
+  app.ts                  装配 Hono：错误处理 + mountControllers 自动挂载控制器
   index.ts                对外 barrel（apps/server 从这里取 createServerApp / closeDb 与类型）
   db/
     index.ts              ⭐ 唯一 new PGlite / drizzle() 的地方，getDb() 缓存单例、closeDb() 释放，导出 Db
     schema.ts             schema barrel（汇总各模块的 *.schema.ts）
     migrations/           drizzle-kit 生成的 SQL（一套迁移，Node 与浏览器共用）
   middleware/
-    auth.ts               requireAuth：校验 bearer token 并把用户写进上下文（AuthEnv）
     error.ts              app.onError：AppError 按码映射状态码，其余统一 500
   modules/<domain>/
-    <domain>.routes.ts    只做声明式路由绑定
-    <domain>.handler.ts   HTTP 适配层：解析请求（zod dto）→ 调 service → 包装响应
-    <domain>.service.ts   纯业务逻辑，只依赖 repository 接口与 lib/ 工具
+    <domain>.controller.ts @Controller('/前缀') + @Get / @Post / @Put / @Delete 声明路由
+    <domain>.service.ts    纯业务逻辑，只依赖注入的 repository 与 lib/ 工具
+    <domain>.module.ts     模块声明：providers / controllers / values
     <domain>.repository.ts 唯一接触 Drizzle 查询的地方
-    <domain>.schema.ts    pg-core 表定义，只做表定义
-    <domain>.dto.ts       zod 入参校验与归一
-  shared/                 errors.ts（AppError）、http.ts（ok / fail 信封、bearer token 解析）
-  lib/                    clock.ts、password.ts、token.ts、env.ts（dataDir 决策）
+    <domain>.schema.ts     pg-core 表定义，只做表定义
+    <domain>.dto.ts        zod 入参校验与归一
+    <domain>.middleware.ts 可选，该模块的中间件（如 auth.middleware.ts 的鉴权）
+  app.module.ts           根模块：注册全局值提供者（时钟、token 生成器）并引入各业务模块
+  shared/                 errors.ts（AppError）、http.ts（ok / fail 信封、bearer token 解析）、context.ts（AppEnv / AppContext，context.get 带类型）
+  decorators/             装饰器与其运行时（统一从 `server/decorators` 导入）：Injectable / Inject / Module / Controller / Get / Post / Put / Delete / Use / Body / Query、di.ts（DI 容器与 resolve / provide）、route-state.ts（装饰器写入的路由表）、mount.ts（mountControllers）
+  lib/                    clock.ts、password.ts、token.ts、env.ts 等与装饰器无关的运行时工具
   node/                   Node 专用实现（migrations.ts：drizzle-orm/pglite/migrator）
   browser/                client.ts（Web Locks 选主 + Hono）、vite.mts（构建期插件）
 ```
 
-- 依赖方向固定为 `routes → handler → service → repository → db`；`routes` 不写业务逻辑，`service` 不 import `hono` / `drizzle-orm`，`*.schema.ts` 不 import `db/index.ts` 或其他模块。
+- 依赖方向固定为 `controller → service → repository → db`；`controller` 只解析请求、调 service、包信封，`service` 不 import `hono` / `drizzle-orm`，`*.schema.ts` 不 import `db/index.ts` 或其他模块。
+- 分层装配参考 Nest：`@Injectable()` 标记可注入类（不传 token 时自动生成，只有循环依赖才传 `Symbol.for('Xxx')`），依赖用 `@Inject(AdminService)` 字段注入——类依赖直接传类，非类依赖传 Symbol；`@Module({ providers, controllers, values })` 集中声明，`decorators/di.ts` 的 `resolve()` 懒创建单例。控制器只需 `@Controller('前缀')`，不需要 `@Injectable`。装饰器一律从 `server/decorators` 导入，`decorators/di.ts` 只放容器与 `resolve` / `provide` / `ensureToken`。非类依赖（时钟、token 生成器）在 `app.module.ts` 的 `values` 里注册，测试用 `provide(tokenOrClass, value)` 覆盖。
+- 路由用 `@Controller('admin')` 声明前缀、方法上用 `@Get('stats')` / `@Post` / `@Put` / `@Delete` 声明路径（前缀与路径都不带前导 `/`，传了也会归一；`@Get()` 不带参数表示控制器前缀本身）；动态参数直接写 Hono 语法 `@Get(':id')`，在方法里用 `context.req.param('id')` 读取。`decorators/mount.ts` 的 `mountControllers(app, '/api')` 会在 `createServerApp()` 时解析控制器实例并按「全局前缀 + 控制器前缀 + 方法路径」自动挂载，不再手写 routes 文件。
+- 参数校验用方法装饰器：`@Body(registerDto)` 读请求体（只能用于 POST / PUT，误用在 GET / DELETE 会在启动时报错），`@Query(listDto)` 读查询参数（GET / DELETE 用它，query 值都是字符串，需要数字等类型时在 schema 里用 `z.coerce`）。挂载时先跑 zod `safeParse`，失败抛 `INVALID_INPUT`（取第一条 issue 的 message）。解析结果按装饰器书写顺序排在方法参数最前面，其后依次是 `context` 与 `next`：只用 `@Query` 写成 `search(query: KeywordQuery)`，只用 `@Body` 写成 `register(input: RegisterInput, context: Context)`，两个都用则写成 `mix(query: KeywordQuery, input: RegisterInput, context: Context)`。同一方法上 `@Body` / `@Query` 各只能用一次，且只能用在 `@Controller` 的路由方法上，用错位置启动时报错。
+- 控制器方法只返回业务数据（如 `return this.service.getSummary()`），`mountControllers` 统一包成 `{ code: 0, message: 'ok', data }` 并 `context.json()`，不要手写信封；需要非 200 状态码时在方法里 `context.status(201)`，挂载层会沿用该状态码。错误仍抛 `AppError`，由 `onError` 映射。
+- 中间件：`@Use(...middlewares)` 写在控制器上作用于该控制器全部路由，写在方法上只作用于该路由，执行顺序为「控制器级 → 方法级 → 路由处理函数」。全局中间件直接在 `app.ts` 里 `app.use('/api/*', ...)`（必须写在 `mountControllers` 之前）。中间件里要用 service 时通过 `resolveClass(AuthService)` 取实例，不要在装饰器参数里 new；需要把数据交给控制器时用 `context.set('user', user)`，类型来自 `shared/context.ts` 的 `AppEnv`，控制器参数写 `AppContext`、用 `context.get('user')` 读取（鉴权见 `modules/auth/auth.middleware.ts`）。
 - 只有 `db/index.ts` 可以 import `@electric-sql/pglite` 与 `drizzle-orm/pglite`；`db` 层感知 SQL，其余层只看到记录结构。
 - 请求校验用 zod（`*.dto.ts`），错误统一抛 `shared/errors.ts` 的 `AppError`，由 `middleware/error.ts` 映射成 400 / 401 / 404 / 409。
-- 新增业务模块：复制 `modules/auth/` 结构，在 `db/schema.ts` 补 schema 导出、在 `app.ts` 挂载路由，然后跑一次迁移生成。
+- 新增业务模块：复制 `modules/auth/` 结构（controller 用 `@Controller('前缀')` + `@Get` 声明路由，module 用 `@Module` 声明 provider），在 `db/schema.ts` 补 schema 导出、在 `app.module.ts` 的 `imports` 里引入模块，然后跑一次迁移生成。
 
 ## 前端包目录结构
 
@@ -135,7 +142,7 @@ services/
 ### 接口约定（统一信封）
 
 - 后端所有接口（含错误）固定返回 `{ code, message, data }`：成功 `code === 0`、`message` 为 `'ok'`、`data` 放业务数据；失败 `code` 复用 HTTP 状态码（400 / 401 / 404 / 409 / 500），`data` 默认为 `null`，需要时通过 `fail()` 的第三个参数携带错误详情。
-- 类型 `ApiResponse<T>` 定义在 `@platform/types`，后端用 `packages/server/src/shared/http.ts` 的 `ok()` / `fail()` 组装，别在 handler 里手写信封。
+- 类型 `ApiResponse<T>` 定义在 `@platform/types`，后端用 `packages/server/src/shared/http.ts` 的 `ok()` / `fail()` 组装，别在 controller 里手写信封。
 - 前端解包与抛错由 `@platform/shared` 的 `createRequest` 负责：成功时把 `response.data` 换成信封里的 `data`；失败统一抛 `ApiError`（继承 `AxiosError`，业务码在 `status`、`message` 直接展示、`data` 是信封里的错误详情，`response` / `config` 与 axios 一致，所以 `axios.isAxiosError()` 对业务错误与 HTTP 错误都成立）。
 - service 里的接口统一用实例上的 `createGet` / `createPost` / `createPut` / `createDelete` 声明，返回的 Promise 已经是信封里的业务数据，不要再写 `.then(response => response.data)`：
 
@@ -185,10 +192,10 @@ apps/server/
 ```ts
 // packages/core/src/services/request.ts
 import { API_BASE, createRequest } from '@platform/shared' // 跨包：必须包名
-// packages/server/src/modules/auth/auth.routes.ts
-import { requireAuth } from 'server/middleware/auth' // 跨两层：用别名
+// packages/server/src/modules/auth/auth.controller.ts
+import { Inject } from 'server/decorators' // 跨两层：用别名
 
-import { createAuthHandlers } from './auth.handler' // 同级：相对路径
+import { AuthService } from './auth.service' // 同级：相对路径
 ```
 
 - 前缀与包名一致：`server`、`shared`、`types`、`hooks`、`components`、`core`、`pc`、`mobile`、`admin-core`、`admin-pc`、`admin-mobile`。
@@ -259,7 +266,7 @@ pnpm build           # 构建服务端、入口与四个前端
 ### 登录注册
 
 - 只有 PC 与移动端提供登录注册页（`packages/{pc,mobile}/src/containers/{login,register}`），配置后台两端不接入。
-- 接口：`POST /platform/api/auth/register`（201）、`POST /platform/api/auth/login`、`GET /platform/api/auth/me`、`POST /platform/api/auth/logout`；登录态用服务端 session token，前端通过 `Authorization: Bearer <token>` 回传，token 存 `localStorage`（键 `platform.auth.token`）。
+- 接口：`POST /platform/api/auth/register`（201）、`POST /platform/api/auth/login`、`GET /platform/api/auth/me`、`POST /platform/api/auth/logout`；登录态用服务端 session token，前端通过 `Authorization: Bearer <token>` 回传，token 存 `localStorage`（键 `platform.auth.token`）。`GET /auth/me` 用方法级 `@Use(authMiddleware)` 校验 token 并写入 `context.user`，控制器直接返回该用户。
 - 密码哈希用 Web Crypto 的 PBKDF2-SHA256（禁止 import `node:crypto`），存储格式为 `pbkdf2$<迭代次数>$<盐 hex>$<哈希 hex>`；session 表保存 token 与 7 天有效期，过期由 `GET /auth/me` 与登录态读取自然失效。
 - 业务错误统一抛 `AppError`（`INVALID_INPUT` / `UNAUTHORIZED` / `CONFLICT` / `NOT_FOUND`），由 `app.onError`（`middleware/error.ts`）映射为 400 / 401 / 409 / 404，响应体为 `fail(status, message)` 的 `{ code, message, data: null }`。
 - 前端登录态与接口封装在 `@platform/core` 的 `services/auth.ts`（`AuthService`）、`shared/auth.ts`（token 存储）与 `hooks/use-auth.ts`，页面只拿 `onSuccess` / `onBack` / `onLogin` / `onRegister` 回调，不直接依赖路由。
@@ -313,6 +320,8 @@ VITE_LOCAL_SERVER=1 pnpm dev:pc    # 不依赖后端即可注册登录、刷新�
 ## 编码约定
 
 - TypeScript 保持 strict，不使用 `any` 逃逸；组件 props 抽成命名类型，函数形参写 `props` 后在函数体内访问。
+- 返回值类型交给 TS 自动推断，非必要不在方法后面标注：`): Promise<Xxx>`、`): Greeting` 这类能推断的一律省略，controller 等纯适配层尤其不写。只有接口里的抽象声明（如 `Clock.now(): Date`）、递归函数，以及需要在 service / repository 上锁定 `@platform/types` 或记录结构的契约时才显式标注。
+- 类型关系能用泛型表达就用泛型参数，不要用 `unknown` / `any` + 断言，也不要为同一形状重复写具体类型：取依赖写 `resolve<Clock>(ClockSymbol)`、请求写 `createGet<GreetingResult>('/hello')`、hook 写 `useRequest<Greeting>(...)`、注册值依赖写 `provide<Clock>(ClockSymbol, clock)`；泛型无参可推时默认值写 `T = unknown`，不要用 `any`。
 - 组件目录结构：`index.tsx`（实现）+ `style.less`（样式），复杂组件再拆 `types.ts` / `schema.tsx`。
 - 组件内声明 `const prefixCls = 'vk-xxx'`（按所在端前缀），子级类名用模板字符串拼接，如 `className={`${prefixCls}__header`}`，不手写完整类名字符串。
 - Less 只写组件局部样式；全局样式只放在 `apps/*/src/style.less`，类名前缀见下方「CSS 类名前缀」。

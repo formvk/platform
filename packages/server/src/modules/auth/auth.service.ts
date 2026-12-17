@@ -1,33 +1,28 @@
 import type { AuthSession, AuthUser } from '@platform/types'
+import { Inject, Injectable } from 'server/decorators'
 import type { Clock } from 'server/lib/clock'
+import { ClockSymbol } from 'server/lib/clock'
 import { hashPassword, verifyPassword } from 'server/lib/password'
+import { SessionTokenSymbol } from 'server/lib/token'
 import { AppError } from 'server/shared/errors'
 
 import type { LoginInput, RegisterInput } from './auth.dto'
-import type { AuthRepository } from './auth.repository'
+import { AuthRepository } from './auth.repository'
 
 /** 会话有效期：7 天 */
 export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000
 
-export interface AuthServiceDeps {
-  repository: AuthRepository
-  clock: Clock
-  createToken: () => string
-}
-
 /** 纯业务逻辑：不感知 Hono、Drizzle 与 PGlite */
+@Injectable()
 export class AuthService {
-  private readonly repository: AuthRepository
+  @Inject(AuthRepository)
+  private readonly repository!: AuthRepository
 
-  private readonly clock: Clock
+  @Inject(ClockSymbol)
+  private readonly clock!: Clock
 
-  private readonly createToken: () => string
-
-  constructor(deps: AuthServiceDeps) {
-    this.repository = deps.repository
-    this.clock = deps.clock
-    this.createToken = deps.createToken
-  }
+  @Inject(SessionTokenSymbol)
+  private readonly createToken!: () => string
 
   async register(input: RegisterInput): Promise<AuthSession> {
     if (await this.repository.findUserByEmail(input.email)) {
@@ -70,14 +65,14 @@ export class AuthService {
   }
 
   /** 退出登录：token 缺失时视为已退出，不做额外校验 */
-  async logout(token: string | undefined): Promise<void> {
+  async logout(token: string | undefined) {
     if (token) {
       await this.repository.deleteSession(token)
     }
   }
 
   /** 登录与注册成功后签发会话，token 由调用方保存 */
-  private async issueSession(user: AuthUser): Promise<AuthSession> {
+  private async issueSession(user: AuthUser) {
     const now = this.clock.now()
     const token = this.createToken()
     const expiresAt = new Date(now.getTime() + SESSION_TTL_MS).toISOString()

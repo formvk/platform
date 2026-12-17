@@ -1,6 +1,7 @@
 import { and, eq, gt } from 'drizzle-orm'
 import type { Db } from 'server/db'
 import { getDb } from 'server/db'
+import { Injectable } from 'server/decorators'
 
 import { sessions, users } from './auth.schema'
 
@@ -33,6 +34,7 @@ const userColumns = {
 }
 
 /** 唯一接触 Drizzle 查询的地方，service 只看得到记录结构 */
+@Injectable()
 export class AuthRepository {
   private readonly db: Db
 

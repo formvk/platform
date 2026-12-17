@@ -2,9 +2,12 @@
  * Node 服务端构建：用 Vite 的 SSR 构建（ESM 产物），
  * `@platform/*` 是 workspace 源码，需要 noExternal 内联；PGlite 等运行时依赖保持 external。
  */
+import { decoratorPlugin } from '@platform/server/browser/vite'
+
 import { packageAliases } from '../../vite.aliases'
 
 export default {
+  plugins: [decoratorPlugin()],
   resolve: {
     alias: packageAliases,
   },

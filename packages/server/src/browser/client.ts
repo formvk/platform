@@ -6,7 +6,7 @@ import migrations from 'virtual:drizzle-migrations.sql'
 
 import { createServerApp } from '../app'
 import { getDb } from '../db'
-import type { AuthEnv } from '../middleware/auth'
+import type { AppEnv } from '../shared/context'
 import type { LocalServerRequestBody, LocalServerResponseBody } from './body'
 import { readLocalServerResponseBody, toFetchBody, toLocalServerRequestBody } from './body'
 
@@ -49,7 +49,7 @@ interface ForwardResponseMessage {
 
 type LocalServerMessage = ForwardRequestMessage | ForwardResponseMessage
 
-let appPromise: Promise<Hono<AuthEnv>> | null = null
+let appPromise: Promise<Hono<AppEnv>> | null = null
 let role: 'pending' | 'leader' | 'follower' = 'pending'
 let election: Promise<void> | null = null
 
@@ -137,7 +137,7 @@ function resetRole(): void {
   election = null
 }
 
-function ensureApp(): Promise<Hono<AuthEnv>> {
+function ensureApp(): Promise<Hono<AppEnv>> {
   appPromise ??= createApp().catch((error: unknown) => {
     appPromise = null
     throw error
@@ -231,7 +231,7 @@ function toHeaderValue(value: unknown): string | undefined {
 }
 
 /** leader 首次请求时建库、跑迁移并装配 Hono */
-async function createApp(): Promise<Hono<AuthEnv>> {
+async function createApp(): Promise<Hono<AppEnv>> {
   const db = getDb()
 
   await db.$client.waitReady

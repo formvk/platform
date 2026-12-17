@@ -2,10 +2,12 @@ import type { AdminSummary } from '@platform/types'
 import { eq } from 'drizzle-orm'
 import type { Db } from 'server/db'
 import { getDb } from 'server/db'
+import { Injectable } from 'server/decorators'
 
 import { appStats } from './admin.schema'
 
 /** 配置后台仓储：唯一接触 Drizzle 查询的地方 */
+@Injectable()
 export class AdminRepository {
   private readonly db: Db
 
