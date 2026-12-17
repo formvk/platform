@@ -1,5 +1,5 @@
 export { createServerApp } from './app'
-export { createDb, getDb, setDb } from './db'
+export { closeDb, createDb, getDb, setDb } from './db'
 export type { Db } from './db'
 export { AppError } from './shared/errors'
 export type { AppErrorCode } from './shared/errors'

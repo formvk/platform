@@ -1,8 +1,8 @@
 import type { Context, Handler } from 'hono'
+import type { AuthEnv } from 'server/middleware/auth'
+import { AppError } from 'server/shared/errors'
+import { ok, readBearerToken } from 'server/shared/http'
 
-import type { AuthEnv } from '../../middleware/auth'
-import { AppError } from '../../shared/errors'
-import { ok, readBearerToken } from '../../shared/http'
 import { loginDto, registerDto } from './auth.dto'
 import type { AuthService } from './auth.service'
 

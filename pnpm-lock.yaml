@@ -273,9 +273,6 @@ catalogs:
     stylelint:
       specifier: ^18.2.0
       version: 18.2.0
-    tsx:
-      specifier: ^4.23.16
-      version: 4.23.16
     typescript:
       specifier: ~6.0.3
       version: 6.0.3
@@ -464,6 +461,9 @@ importers:
 
   apps/server:
     dependencies:
+      '@electric-sql/pglite':
+        specifier: 'catalog:'
+        version: 0.6.3
       '@hono/node-server':
         specifier: 'catalog:'
         version: 1.19.20(hono@4.13.27)
@@ -474,9 +474,9 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.5
-      tsx:
+      vite:
         specifier: 'catalog:'
-        version: 4.23.16
+        version: '@voidzero-dev/vite-plus-core@8.4.0(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.16)(typescript@6.0.3)'
 
   packages/admin/core:
     dependencies:

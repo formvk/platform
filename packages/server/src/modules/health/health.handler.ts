@@ -1,6 +1,6 @@
 import type { Handler } from 'hono'
+import { ok } from 'server/shared/http'
 
-import { ok } from '../../shared/http'
 import type { HealthService } from './health.service'
 
 export interface HealthHandlers {

@@ -6,12 +6,13 @@
 
 ```
 portal/    四端统一入口（模块联邦 host，只处理 /platform 与 /platform/admin，无业务代码）
+vite.aliases.ts   packages/* 包内别名表，供根 vitest 与各 app 的 vite.config.ts 引用
 apps/
   pc/        PC 端运行时壳（模块联邦 remote，base /platform/pc/）
   mobile/    移动端运行时壳（模块联邦 remote，base /platform/m/）
   admin/     配置后台 PC 运行时壳（模块联邦 remote，base /platform/admin/pc/）
   admin-mobile/ 配置后台移动端运行时壳（模块联邦 remote，base /platform/admin/m/）
-  server/    Hono 运行时壳（Node 启动入口，端口 3000）
+  server/    Hono 运行时壳（Vite SSR 启动入口，端口 3000，常驻 dev 热重载 + vp build 产物）
 packages/
   shared/         所有端公用的工具方法，无框架依赖
   types/          所有端基础公用类型（仅类型，无运行时产物）
@@ -36,7 +37,7 @@ core / admin-core → @platform/server/browser/client（VITE_LOCAL_SERVER 时才
 portal → 运行时通过模块联邦加载 apps/* 暴露的 ./App（不依赖 apps/* 的编译期产物）
 ```
 
-- Hono 应用与业务统一放 `packages/server`，按垂直切片组织在 `modules/<domain>/`，不得依赖 Nest 或 Node API；`apps/server` 只负责用 `@hono/node-server` 启动；服务端可依赖 `@platform/types`，前后端包之间不得互相引用。
+- Hono 应用与业务统一放 `packages/server`，按垂直切片组织在 `modules/<domain>/`，不得依赖 Nest 或 Node API；`apps/server` 只负责用 Vite 加载 `packages/server` 源码并以 `@hono/node-server` 启动；服务端可依赖 `@platform/types`，前后端包之间不得互相引用。
 - 页面与 UI 放 `packages/{pc,mobile,admin/pc,admin/mobile}`，数据与 hooks 放 `core` / `admin/core`，跨端通用能力下沉到 `shared` / `hooks` / `components`，跨端类型放 `types`。
 
 ## 服务端包目录结构
@@ -46,9 +47,9 @@ portal → 运行时通过模块联邦加载 apps/* 暴露的 ./App（不依赖 
 ```
 src/
   app.ts                  装配 Hono：挂 middleware 与各模块路由，返回 createServerApp()
-  index.ts                对外 barrel（apps/server 只从这里取 createServerApp）
+  index.ts                对外 barrel（apps/server 从这里取 createServerApp / closeDb 与类型）
   db/
-    index.ts              ⭐ 唯一 new PGlite / drizzle() 的地方，getDb() 缓存单例，导出 Db
+    index.ts              ⭐ 唯一 new PGlite / drizzle() 的地方，getDb() 缓存单例、closeDb() 释放，导出 Db
     schema.ts             schema barrel（汇总各模块的 *.schema.ts）
     migrations/           drizzle-kit 生成的 SQL（一套迁移，Node 与浏览器共用）
   middleware/
@@ -155,9 +156,47 @@ React 19、React Router 8（`react-router`）、antd 6（PC 与配置后台）�
 - 统一使用 `vp`：`vp dev` / `vp build` / `vp check` / `vp lint` / `vp fmt` / `vp test`。不要新增独立的 vite / vitest / eslint / prettier 配置文件。
 - 测试使用全局 API：根 `vite.config.ts` 已开启 `test.globals`，单测里直接写 `test` / `expect` / `beforeAll`，不要 `import` 它们；类型来自各包 `tsconfig.json` 的 `types` 数组里的 `vite-plus/test/globals`（新增含测试的包时记得补上），不要额外声明 vitest 依赖。
 - 依赖版本统一写在 `pnpm-workspace.yaml` 的 catalog，包内用 `catalog:`；typescript、vite、vite-plus、less、@types/* 等公共构建与类型依赖只放根目录 `devDependencies`。
-- 所有内部包命名为 `@platform/*` 且 `private: true`，`exports` 直指 `src/index.ts`，源码直连、无预构建步骤；跨包引用一律使用包名，不要配置路径别名或写相对路径。唯一例外是 `@platform/server`：Node 运行时不能直接执行 TS，主入口由 `tsc` 编译到 `dist`（`exports` 指向 `dist/index.js` 与 `dist/index.d.ts`，`./node` 指向 `dist/node/migrations.js`），`./browser/client` 与 `./browser/vite` 仍直指源码，供前端构建读取。
+- 所有内部包命名为 `@platform/*` 且 `private: true`，`exports` 直指 `src/index.ts`，源码直连、无预构建步骤；跨包引用一律使用包名，不要配置路径别名或写相对路径。`@platform/server` 也一样（`./` → `src/index.ts`、`./node` → `src/node/migrations.ts`），Node 运行时由 `apps/server` 的 Vite 直接编译源码，不再走 `tsc` 构建。
 - Vite 内置转换只支持 legacy 装饰器，标准（TC39）装饰器会被原样保留、浏览器直接语法报错，因此 `decoratorPlugin()`（`@platform/server/browser/vite`）先用 TypeScript 把含装饰器的文件降级成 `__esDecorate` 辅助函数。5 个应用配置与根 `vite.config.ts` 都已接入，新增可构建入口时不要漏掉。
 - 四个 app 的 `vite.config.ts` 需要把 `@electric-sql/pglite` 加进 `optimizeDeps.exclude`：它的 wasm / data 用 `new URL(..., import.meta.url)` 定位，被预打包后相对路径会失效。
+- 服务端与前端全部使用 ESM（`"type": "module"`）：`packages/server` 的相对导入不写扩展名，由 Vite 解析；`packages/types` 因历史沿用显式 `.js` 扩展名（Vite 同样能解析到 `.ts`）。
+
+## 服务端运行时（apps/server）
+
+`apps/server` 只做进程入口，用 Vite 直接消费 `packages/server` 的 TS 源码，不产生中间产物：
+
+```
+apps/server/
+  src/main.ts              先 migrateNodeDatabase()，再 @hono/node-server 监听；导出 start() 供 dev 热重载复用
+  vite.config.ts           packages 别名、ssr.noExternal 内联 @platform/*、build.ssr 输出 ESM
+  scripts/dev.mjs          中间件模式 createServer + ssrLoadModule，watch 到变更后先关旧实例再重新加载入口
+  scripts/copy-migrations.mjs  build 后把 packages/server/src/db/migrations 复制到 dist/db/migrations
+```
+
+- dev：`node scripts/dev.mjs` 用 `createServer({ server: { middlewareMode: true }, appType: 'custom' })`，每次变更先 `vite.moduleGraph.invalidateModule` 再 `ssrLoadModule('/src/main.ts')` 并调用新的 `start()`；`main.ts` 用 `VITE_SERVER_DEV` 抑制自执行。关停时 `server.close()` + `closeAllConnections()`，再 `closeDb()` 释放 PGlite 数据目录。
+- build：`vp build` 走 vite.config.ts 的 `build.ssr`，产物是 `dist/main.js`（ESM）。`@electric-sql/pglite` 必须留在 `rollupOptions.external`，它用 `import.meta.url` 定位 pglite.wasm / pglite.data，打进产物会在启动时报 ENOENT。
+- 迁移目录按 `import.meta.url` 两个候选解析：dev 命中 `src/db/migrations`，生产命中构建脚本复制出的 `dist/db/migrations`。
+- 包内别名的唯一来源是根 `vite.aliases.ts`（与根 `tsconfig.json` 的 `paths` 一一对应）：`apps/server`、四个前端 app 都从这里取 `resolve.alias`；`portal` 例外，不能挂 `pc/*` / `mobile/*`，否则会拦截模块联邦的 `pc/App`、`m/App`。
+
+## 包内导入别名
+
+别名只用于**同一个包内部**跨两层及以上目录的导入；同级 / 上一级用相对路径，任何跨包引用必须走包名 `@platform/*`，不允许用别的包的裸前缀。
+
+```ts
+// packages/core/src/services/request.ts
+import { API_BASE, createRequest } from '@platform/shared' // 跨包：必须包名
+// packages/server/src/modules/auth/auth.routes.ts
+import { requireAuth } from 'server/middleware/auth' // 跨两层：用别名
+
+import { createAuthHandlers } from './auth.handler' // 同级：相对路径
+```
+
+- 前缀与包名一致：`server`、`shared`、`types`、`hooks`、`components`、`core`、`pc`、`mobile`、`admin-core`、`admin-pc`、`admin-mobile`。
+- 跨包误用由 `scripts/check-package-aliases.mjs` 在 `pnpm check` 第一步拦住：TS 的 `paths` 按编译项目生效，app 的 tsc 会用自身配置检查 packages 源码，无法只对「导入方」生效，所以构建与 tsc 层面都无法区分，改用脚本扫描。
+- 三处配置必须同步：根 `tsconfig.json` 的 `paths`（tsc 用）、根 `vite.aliases.ts`（Vite / vitest 用）、各 app 的 `resolve.alias`（从 `vite.aliases.ts` 引入，不要各写一份）。
+- 子包 `tsconfig.json` 不要再声明 `paths`：它会整体覆盖根配置继承下来的别名。
+- `packages/types` 的深层导入仍保留 `.js` 扩展名（如 `types/api.js`），Vite 会解析到 `api.ts`。
+- apps 内部（`apps/*/src`）与 `portal` 没有这层别名，保持相对导入。
 
 ## 常用命令
 
@@ -166,7 +205,7 @@ pnpm install
 pnpm dev             # 入口 + 四端 dev（5 个进程），统一入口 http://localhost:5100/platform/
 pnpm preview         # 先构建再以 preview 模式启动入口与四端
 pnpm dev:portal      # 只启动入口，http://localhost:5100/platform/
-pnpm dev:server      # Hono（Node），http://localhost:3000（先构建 packages/server，再并行 watch）
+pnpm dev:server      # Hono（Node），http://localhost:3000（Vite SSR，改 packages/server 源码自动重启）
 pnpm dev:pc          # http://localhost:5200/platform/pc/
 pnpm dev:mobile      # http://localhost:5210/platform/m/
 pnpm dev:admin       # http://localhost:5220/platform/admin/pc/
@@ -176,10 +215,10 @@ pnpm lint:css        # stylelint 校验 Less 类名前缀
 pnpm test            # vp test run
 pnpm test:coverage   # 覆盖率（@vitest/coverage-v8，产物在 coverage/）
 pnpm typecheck       # 递归执行各包 tsc --noEmit
-pnpm build           # 构建入口与四个前端
+pnpm build           # 构建服务端、入口与四个前端
 ```
 
-`apps/server` 用 `tsx watch src/main.ts` 启动，`packages/server` 的 dist 变化会触发它自动重启；改动 Vite 插件或依赖清单时才需重启前端 dev server。
+`apps/server` 由 `node scripts/dev.mjs` 启动：Vite 以中间件模式跑 SSR 模块加载器，`packages/server` 的源码变更会触发它先关闭旧 Hono 实例再重启；改动 Vite 插件或依赖清单时才需重启前端 dev server。
 
 五个前端 dev/preview server 均把 `/platform/api` 转发到 `http://localhost:3000`（转发时去掉 `/platform` 前缀）。
 
@@ -267,7 +306,7 @@ VITE_LOCAL_SERVER=1 pnpm dev:pc    # 不依赖后端即可注册登录、刷新�
 
 - 只有一套迁移：`packages/server/src/db/migrations/`，由 drizzle-kit 按 `packages/server/drizzle.config.ts`（`dialect: 'postgresql'`、`driver: 'pglite'`）生成，Node 与浏览器执行同一组 SQL。
 - 改了 `modules/*/*.schema.ts` 后跑 `pnpm --filter @platform/server db:generate` 生成新迁移；迁移里的种子数据（如 `app_stats`）手工补在该文件的 `--> statement-breakpoint` 之后。
-- Node 侧在 `apps/server/src/main.ts` 里先 `migrateNodeDatabase()`（`node/migrations.ts`，用 `drizzle-orm/pglite/migrator` 读目录）再启动 Hono；`packages/server` 构建时会把 `src/db/migrations` 复制到 `dist/db/migrations`，watch 未复制时回退读源码目录。
+- Node 侧在 `apps/server/src/main.ts` 里先 `migrateNodeDatabase()`（`node/migrations.ts`，用 `drizzle-orm/pglite/migrator` 读目录）再启动 Hono；该函数按 `import.meta.url` 找迁移目录（dev 是源码目录，生产是 `apps/server/scripts/copy-migrations.mjs` 复制出的 `dist/db/migrations`）。
 - 浏览器侧迁移走虚拟模块，不要在 `browser/` 里读文件系统；`client.ts` 顶部的 `/// <reference types="@proj-airi/unplugin-drizzle-orm-migrations/types" />` 保证消费端（apps / core）的 tsc 能识别该虚拟模块。
 - 数据目录：Node 为 `PGLITE_DATA_DIR` 或 cwd 下的 `pgdata`（已 gitignore），浏览器为 IndexedDB 库 `pglite-database`；换 schema 方言或清库时直接删目录 / 清 IndexedDB。
 
@@ -298,7 +337,7 @@ VITE_LOCAL_SERVER=1 pnpm dev:pc    # 不依赖后端即可注册登录、刷新�
 
 ## types 包特例
 
-服务端以 nodenext 编译会直接读取 `packages/types` 源码，因此该包内部的相对导入必须带 `.js` 扩展名（如 `export * from './api.js'`）。该约束由根 `vite.config.ts` 中针对 `packages/types/**` 的 `import/extensions: ['error', 'ignorePackages']` 规则强制，`pnpm check` 会直接报错；其余包仍使用无扩展名导入。
+`packages/types` 的包内导入保留显式 `.js` 扩展名（如 `export * from 'types/api.js'`，Vite 会解析到对应的 `api.ts`）。该约束由根 `vite.config.ts` 中针对 `packages/types/**` 的 `import/extensions: ['error', 'ignorePackages']` 规则强制，`pnpm check` 会直接报错；其余包使用无扩展名导入。
 
 ## 质量门禁
 
@@ -315,7 +354,7 @@ pnpm build
 
 - 单元测试只测纯方法/纯函数，不为展示型组件补渲染测试。
 - 单测必须调用真实实现，禁止 mock 业务代码：接口测试用内存 PGlite（`createDb()` 不传 dataDir）跑真实迁移、真实仓储与真实 Hono 路由；service 测试直接连内存库；请求层测 `resolveUrl` / `planRequest` / `readEnvelope` / `unwrapResponse` / `toApiError` 这些纯函数，并用 axios `adapter` 替换网络出口验证四个 `createXxx`（只替换传输层，拦截器与解包逻辑仍走真实代码）。只有外部依赖（第三方 SDK、网络出口、UI 渲染）确实无法在测试环境运行时，才替换最外层传输 / IO，并在测试里注明原因。
-- 单测文件放在被测模块同级的 `__tests__` 目录，命名 `<模块>.test.ts`，如 `src/modules/auth/__tests__/auth.service.test.ts`；不放仓库根或单独的 `test/` 目录，也不进构建产物（`tsconfig.build.json` 已排除 `src/**/__tests__/**`）。
+- 单测文件放在被测模块同级的 `__tests__` 目录，命名 `<模块>.test.ts`，如 `src/modules/auth/__tests__/auth.service.test.ts`；不放仓库根或单独的 `test/` 目录。
 - 配置端与移动端涉及同一能力时，保持与 PC 端逻辑一致。
 - 不要自动执行 `git commit` / `git push`，除非明确要求。
 

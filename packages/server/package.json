@@ -2,26 +2,15 @@
   "name": "@platform/server",
   "version": "0.0.0",
   "private": true,
+  "type": "module",
   "sideEffects": false,
-  "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
   "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "require": "./dist/index.js",
-      "import": "./dist/index.js"
-    },
-    "./node": {
-      "types": "./dist/node/migrations.d.ts",
-      "require": "./dist/node/migrations.js",
-      "import": "./dist/node/migrations.js"
-    },
+    ".": "./src/index.ts",
+    "./node": "./src/node/migrations.ts",
     "./browser/client": "./src/browser/client.ts",
     "./browser/vite": "./src/browser/vite.mts"
   },
   "scripts": {
-    "build": "node scripts/clean-dist.mjs && tsc -p tsconfig.build.json && node scripts/copy-migrations.mjs",
-    "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate"
   },

@@ -1,8 +1,12 @@
 import { defineConfig } from 'vite-plus'
 
 import { decoratorPlugin } from './packages/server/src/browser/vite.mts'
+import { packageAliases } from './vite.aliases'
 
 export default defineConfig({
+  resolve: {
+    alias: packageAliases,
+  },
   plugins: [decoratorPlugin()],
   fmt: {
     printWidth: 120,

@@ -1,8 +1,8 @@
 import type { AdminSummary } from '@platform/types'
 import { eq } from 'drizzle-orm'
+import type { Db } from 'server/db'
+import { getDb } from 'server/db'
 
-import type { Db } from '../../db'
-import { getDb } from '../../db'
 import { appStats } from './admin.schema'
 
 export interface AdminRepository {

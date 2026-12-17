@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
+import type { AuthEnv } from 'server/middleware/auth'
+import { requireAuth } from 'server/middleware/auth'
 
-import type { AuthEnv } from '../../middleware/auth'
-import { requireAuth } from '../../middleware/auth'
 import { createAuthHandlers } from './auth.handler'
 import type { AuthService } from './auth.service'
 

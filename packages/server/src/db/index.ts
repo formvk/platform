@@ -28,3 +28,13 @@ export function getDb(): Db {
 export function setDb(db: Db | null): void {
   cached = db
 }
+
+/** 关闭并清空单例：dev 热重载时先释放数据目录，避免新旧实例同时占用同一个 PGlite */
+export async function closeDb(): Promise<void> {
+  const db = cached
+  cached = null
+
+  if (db) {
+    await db.$client.close()
+  }
+}

@@ -32,6 +32,9 @@ const remotes = {
 
 export default defineConfig({
   base: '/platform/',
+  // 这里不能挂 packages 别名：portal 用 `pc/App`、`m/App` 这种模块联邦 remote 名，
+  // 与 `pc/*`、`mobile/*` 别名冲突；portal 自身也不导入 packages 的业务源码
+
   plugins: [
     react(),
     decoratorPlugin(),

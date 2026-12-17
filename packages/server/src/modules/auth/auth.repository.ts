@@ -1,7 +1,7 @@
 import { and, eq, gt } from 'drizzle-orm'
+import type { Db } from 'server/db'
+import { getDb } from 'server/db'
 
-import type { Db } from '../../db'
-import { getDb } from '../../db'
 import { sessions, users } from './auth.schema'
 
 export interface UserRecord {

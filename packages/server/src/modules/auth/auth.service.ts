@@ -1,8 +1,8 @@
 import type { AuthSession, AuthUser } from '@platform/types'
+import type { Clock } from 'server/lib/clock'
+import { hashPassword, verifyPassword } from 'server/lib/password'
+import { AppError } from 'server/shared/errors'
 
-import type { Clock } from '../../lib/clock'
-import { hashPassword, verifyPassword } from '../../lib/password'
-import { AppError } from '../../shared/errors'
 import type { LoginInput, RegisterInput } from './auth.dto'
 import type { AuthRepository } from './auth.repository'
 

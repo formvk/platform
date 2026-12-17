@@ -2,10 +2,10 @@ import { join } from 'node:path'
 
 import { sql } from 'drizzle-orm'
 import { migrate } from 'drizzle-orm/pglite/migrator'
+import type { Db } from 'server/db'
+import { createDb } from 'server/db'
+import { AppError } from 'server/shared/errors'
 
-import type { Db } from '../../../db'
-import { createDb } from '../../../db'
-import { AppError } from '../../../shared/errors'
 import { createAuthRepository } from '../auth.repository'
 import { createAuthService } from '../auth.service'
 import type { AuthService } from '../auth.service'

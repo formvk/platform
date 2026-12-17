@@ -2,15 +2,7 @@ import type { ApiResponse } from '@platform/types'
 import { AxiosError, AxiosHeaders } from 'axios'
 import type { AxiosAdapter, AxiosResponse, InternalAxiosRequestConfig, ResponseType } from 'axios'
 
-import {
-  ApiError,
-  createRequest,
-  planRequest,
-  readEnvelope,
-  resolveUrl,
-  toApiError,
-  unwrapResponse,
-} from '../request'
+import { ApiError, createRequest, planRequest, readEnvelope, resolveUrl, toApiError, unwrapResponse } from '../request'
 
 function createConfig(responseType?: ResponseType): InternalAxiosRequestConfig {
   return { headers: new AxiosHeaders(), responseType }

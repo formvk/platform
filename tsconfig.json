@@ -15,6 +15,19 @@
     "skipLibCheck": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
-    "noFallthroughCasesInSwitch": true
+    "noFallthroughCasesInSwitch": true,
+    "paths": {
+      "server/*": ["./packages/server/src/*"],
+      "shared/*": ["./packages/shared/src/*"],
+      "types/*": ["./packages/types/src/*"],
+      "hooks/*": ["./packages/hooks/src/*"],
+      "components/*": ["./packages/components/src/*"],
+      "core/*": ["./packages/core/src/*"],
+      "pc/*": ["./packages/pc/src/*"],
+      "mobile/*": ["./packages/mobile/src/*"],
+      "admin-core/*": ["./packages/admin/core/src/*"],
+      "admin-pc/*": ["./packages/admin/pc/src/*"],
+      "admin-mobile/*": ["./packages/admin/mobile/src/*"]
+    }
   }
 }

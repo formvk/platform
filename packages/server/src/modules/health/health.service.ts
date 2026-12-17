@@ -1,6 +1,5 @@
 import type { Greeting } from '@platform/types'
-
-import type { Clock } from '../../lib/clock'
+import type { Clock } from 'server/lib/clock'
 
 export interface HealthService {
   getGreeting(): Greeting
