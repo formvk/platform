@@ -1,8 +1,9 @@
 import type { Env, Hono, MiddlewareHandler } from 'hono'
 
 import type { Ctor } from './di'
-import { Container, collectModuleGraph, isDeclaredController, runInContainer, validateDependencies } from './di'
+import { Container, collectModuleGraph, isDeclaredController, validateDependencies } from './di'
 import { ok } from './http'
+import { bindRequestContainer } from './request-context'
 import { controllerMiddlewares, controllers, joinPath, methodInputs, methodMiddlewares } from './route-state'
 
 /** 路由是运行期拼出来的，Hono 的 variadic 泛型推不出具体路径，这里只保留最小必要签名 */
@@ -34,9 +35,12 @@ function assertDecoratorUsage(): void {
   }
 }
 
-/** 把中间件绑定到所属容器：中间件里同步调用 resolveClass 时解析到当前 app 的实例 */
-function bindContainer(container: Container, middleware: MiddlewareHandler): MiddlewareHandler {
-  return (context, next) => runInContainer(container, () => middleware(context, next))
+/** 每条挂载路由的第一个中间件：把容器绑定到当前请求上下文，供中间件/控制器跨 await 解析依赖 */
+function bindRequestRoute(container: Container): MiddlewareHandler {
+  return async (context, next) => {
+    bindRequestContainer(context, container)
+    await next()
+  }
 }
 
 /** 已注册控制器必须在某个 @Module 的 controllers 中声明，避免声明了 @Controller 却忘记写进模块 */
@@ -107,7 +111,7 @@ function mountModule<E extends Env>(app: Hono<E>, base: string, rootModule: Ctor
       const routeHandler: MiddlewareHandler = async (context, next) => {
         // 入参按装饰器书写顺序排在前面，之后依次是 context 与 next
         const args = await Promise.all(inputs.map(input => input.load(context)))
-        const result = await runInContainer(container, () => instance[key](...args, context, next))
+        const result = await instance[key](...args, context, next)
 
         // 控制器只返回业务数据，信封与状态码在这里统一处理；undefined 归一为 null，避免序列化时丢掉 data 字段
         return context.json(ok(result ?? null))
@@ -116,7 +120,7 @@ function mountModule<E extends Env>(app: Hono<E>, base: string, rootModule: Ctor
       pending.push({
         method,
         fullPath,
-        handlers: [...middlewares.map(middleware => bindContainer(container, middleware)), routeHandler],
+        handlers: [bindRequestRoute(container), ...middlewares, routeHandler],
       })
     }
   }

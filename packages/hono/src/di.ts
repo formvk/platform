@@ -251,7 +251,7 @@ const defaultContainer = new Container()
 
 let activeContainer: Container = defaultContainer
 
-/** 当前正在解析依赖的容器：构造期与路由中间件同步执行期间指向所属容器 */
+/** 当前正在解析依赖的容器：仅在 Container.resolve 构造实例期间临时绑定，其余时间指向默认容器 */
 export function currentContainer(): Container {
   return activeContainer
 }
@@ -267,12 +267,18 @@ export function runInContainer<T>(container: Container, task: () => T): T {
   }
 }
 
-/** 按 token 取当前容器的单例：未注册时直接报错 */
+/**
+ * 按 token 取当前容器的单例：未注册时直接报错。
+ * 仅用于同步的构造期或默认容器；请求中间件/控制器跨 await 后请用 resolveFromContext(context, token)
+ */
 export function resolve<T>(token: Token): T {
   return activeContainer.resolve<T>(token)
 }
 
-/** 按类取当前容器的单例：类未标记 @Injectable 时自动登记 */
+/**
+ * 按类取当前容器的单例：类未标记 @Injectable 时自动登记。
+ * 仅用于同步的构造期或默认容器；请求中间件/控制器跨 await 后请用 resolveFromContext(context, target)
+ */
 export function resolveClass<T>(target: Ctor<T>): T {
   return activeContainer.resolveClass(target)
 }
