@@ -80,6 +80,16 @@ src/
 - 请求校验用 zod（`*.dto.ts`），错误统一抛 `shared/errors.ts` 的 `AppError`，由 `middleware/error.ts` 映射成 400 / 401 / 404 / 409。
 - 新增业务模块：复制 `modules/auth/` 结构（controller 用 `@Controller('前缀')` + `@Get` 声明路由，module 用 `@Module` 声明 provider），在 `db/schema.ts` 补 schema 导出、在 `app.module.ts` 的 `imports` 里引入模块，然后跑一次迁移生成。
 
+### 边界与演进（低代码 + 多表）
+
+后端是低代码平台，业务域与库表后续会持续增加，因此按「薄基础设施 + 元数据层」组织，不要把复杂度堆到框架层：
+
+- **分层与装饰器各守边界**：`controller → service → repository → db` 的分层始终保留；`decorators/` 只负责 HTTP 绑定（路由、入参、中间件、信封），不再扩张成模块系统 / 请求作用域 / 拦截器。`@Module` 只做 `providers / controllers / values` 声明，不加新语义。
+- **DI 只服务进程级依赖**：`provide` / `resolve` 只用于时钟、token 生成器、配置与无状态单例；请求级数据（当前用户、租户、数据源、事务）一律走 `AppEnv` + 中间件 `context.set`，不要塞进容器。
+- **动态数据域用 Hono 原生子应用**：表结构、外部数据源这类由运行期元数据驱动的域，写成 `createXxxRoutes(deps)` 返回 `Hono<AppEnv>`，在 `app.ts` 里用 `app.route('/api/xxx', ...)` 挂载（与 `mountControllers` 互不影响），依赖显式传参；不要为每张表生成 controller 或 repository。
+- **不提前铺多数据库 / 多数据源抽象**：当前只有一套 PGlite 与一套迁移；真正接入第二个数据源时再在 `db/` 下加数据源注册中心（按请求解析连接），仓储改为接收显式传入的 `Db`。
+- **浏览器内服务仅作本地演示**：`VITE_LOCAL_SERVER=1` 的 PGlite + Hono 用于本地与静态站演示，表规模与首次迁移耗时不适合生产；生产走 `apps/server`，两端只共享 `packages/server` 的分层与业务代码。
+
 ## 前端包目录结构
 
 `packages/{pc,mobile}` 与 `packages/admin/{pc,mobile}` 统一按以下结构组织，页面级组件放 `containers`，不再单独建 `pages` 目录：
