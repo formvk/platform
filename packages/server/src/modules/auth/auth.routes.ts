@@ -2,12 +2,12 @@ import { Hono } from 'hono'
 import type { AuthEnv } from 'server/middleware/auth'
 import { requireAuth } from 'server/middleware/auth'
 
-import { createAuthHandlers } from './auth.handler'
+import { AuthHandlers } from './auth.handler'
 import type { AuthService } from './auth.service'
 
 /** 挂载在 /api/auth 下，只做声明式绑定 */
 export function createAuthRoutes(service: AuthService): Hono<AuthEnv> {
-  const handlers = createAuthHandlers(service)
+  const handlers = new AuthHandlers(service)
   const router = new Hono<AuthEnv>()
 
   router.post('/register', handlers.register)

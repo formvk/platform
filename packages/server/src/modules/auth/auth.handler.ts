@@ -6,42 +6,40 @@ import { ok, readBearerToken } from 'server/shared/http'
 import { loginDto, registerDto } from './auth.dto'
 import type { AuthService } from './auth.service'
 
-export interface AuthHandlers {
-  register: Handler
-  login: Handler
-  me: Handler<AuthEnv>
-  logout: Handler
-}
-
 /** HTTP 适配层：只做请求解析与响应包装，业务判断都在 service */
-export function createAuthHandlers(service: AuthService): AuthHandlers {
-  return {
-    register: async context => {
-      const result = registerDto.safeParse(await readBody(context))
+export class AuthHandlers {
+  private readonly service: AuthService
 
-      if (!result.success) {
-        throw new AppError('INVALID_INPUT', readIssueMessage(result.error.issues))
-      }
+  constructor(service: AuthService) {
+    this.service = service
+  }
 
-      return context.json(ok(await service.register(result.data)), 201)
-    },
+  /** 箭头函数字段：作为路由回调直接传入 Hono 时不会丢失 this */
+  readonly register: Handler = async context => {
+    const result = registerDto.safeParse(await readBody(context))
 
-    login: async context => {
-      const result = loginDto.safeParse(await readBody(context))
+    if (!result.success) {
+      throw new AppError('INVALID_INPUT', readIssueMessage(result.error.issues))
+    }
 
-      if (!result.success) {
-        throw new AppError('INVALID_INPUT', readIssueMessage(result.error.issues))
-      }
+    return context.json(ok(await this.service.register(result.data)), 201)
+  }
 
-      return context.json(ok(await service.login(result.data)))
-    },
+  readonly login: Handler = async context => {
+    const result = loginDto.safeParse(await readBody(context))
 
-    me: context => context.json(ok(context.get('user'))),
+    if (!result.success) {
+      throw new AppError('INVALID_INPUT', readIssueMessage(result.error.issues))
+    }
 
-    logout: async context => {
-      await service.logout(readBearerToken(context.req.header('authorization')))
-      return context.json(ok({ ok: true }))
-    },
+    return context.json(ok(await this.service.login(result.data)))
+  }
+
+  readonly me: Handler<AuthEnv> = context => context.json(ok(context.get('user')))
+
+  readonly logout: Handler = async context => {
+    await this.service.logout(readBearerToken(context.req.header('authorization')))
+    return context.json(ok({ ok: true }))
   }
 }
 

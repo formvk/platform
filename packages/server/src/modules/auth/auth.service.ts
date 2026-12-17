@@ -15,24 +15,74 @@ export interface AuthServiceDeps {
   createToken: () => string
 }
 
-export interface AuthService {
-  register(input: RegisterInput): Promise<AuthSession>
-  login(input: LoginInput): Promise<AuthSession>
-  getCurrentUser(token: string | undefined): Promise<AuthUser>
-  logout(token: string | undefined): Promise<void>
-}
-
 /** 纯业务逻辑：不感知 Hono、Drizzle 与 PGlite */
-export function createAuthService(deps: AuthServiceDeps): AuthService {
-  const { repository, clock, createToken } = deps
+export class AuthService {
+  private readonly repository: AuthRepository
+
+  private readonly clock: Clock
+
+  private readonly createToken: () => string
+
+  constructor(deps: AuthServiceDeps) {
+    this.repository = deps.repository
+    this.clock = deps.clock
+    this.createToken = deps.createToken
+  }
+
+  async register(input: RegisterInput): Promise<AuthSession> {
+    if (await this.repository.findUserByEmail(input.email)) {
+      throw new AppError('CONFLICT', '该邮箱已注册')
+    }
+
+    const user = await this.repository.createUser({
+      email: input.email,
+      passwordHash: await hashPassword(input.password),
+      createdAt: this.clock.now().toISOString(),
+    })
+
+    return this.issueSession({ id: user.id, email: user.email })
+  }
+
+  async login(input: LoginInput): Promise<AuthSession> {
+    const user = await this.repository.findUserByEmail(input.email)
+    const passwordMatches = user ? await verifyPassword(input.password, user.passwordHash) : false
+
+    if (!user || !passwordMatches) {
+      throw new AppError('UNAUTHORIZED', '邮箱或密码错误')
+    }
+
+    return this.issueSession({ id: user.id, email: user.email })
+  }
+
+  async getCurrentUser(token: string | undefined): Promise<AuthUser> {
+    if (!token) {
+      throw new AppError('UNAUTHORIZED', '请先登录')
+    }
+
+    const session = await this.repository.findValidSession(token, this.clock.now().toISOString())
+    const user = session ? await this.repository.findUserById(session.userId) : undefined
+
+    if (!user) {
+      throw new AppError('UNAUTHORIZED', '登录状态已失效，请重新登录')
+    }
+
+    return { id: user.id, email: user.email }
+  }
+
+  /** 退出登录：token 缺失时视为已退出，不做额外校验 */
+  async logout(token: string | undefined): Promise<void> {
+    if (token) {
+      await this.repository.deleteSession(token)
+    }
+  }
 
   /** 登录与注册成功后签发会话，token 由调用方保存 */
-  async function issueSession(user: AuthUser): Promise<AuthSession> {
-    const now = clock.now()
-    const token = createToken()
+  private async issueSession(user: AuthUser): Promise<AuthSession> {
+    const now = this.clock.now()
+    const token = this.createToken()
     const expiresAt = new Date(now.getTime() + SESSION_TTL_MS).toISOString()
 
-    await repository.createSession({
+    await this.repository.createSession({
       token,
       userId: user.id,
       createdAt: now.toISOString(),
@@ -40,54 +90,5 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
     })
 
     return { token, expiresAt, user }
-  }
-
-  return {
-    async register(input) {
-      if (await repository.findUserByEmail(input.email)) {
-        throw new AppError('CONFLICT', '该邮箱已注册')
-      }
-
-      const user = await repository.createUser({
-        email: input.email,
-        passwordHash: await hashPassword(input.password),
-        createdAt: clock.now().toISOString(),
-      })
-
-      return issueSession({ id: user.id, email: user.email })
-    },
-
-    async login(input) {
-      const user = await repository.findUserByEmail(input.email)
-      const passwordMatches = user ? await verifyPassword(input.password, user.passwordHash) : false
-
-      if (!user || !passwordMatches) {
-        throw new AppError('UNAUTHORIZED', '邮箱或密码错误')
-      }
-
-      return issueSession({ id: user.id, email: user.email })
-    },
-
-    async getCurrentUser(token) {
-      if (!token) {
-        throw new AppError('UNAUTHORIZED', '请先登录')
-      }
-
-      const session = await repository.findValidSession(token, clock.now().toISOString())
-      const user = session ? await repository.findUserById(session.userId) : undefined
-
-      if (!user) {
-        throw new AppError('UNAUTHORIZED', '登录状态已失效，请重新登录')
-      }
-
-      return { id: user.id, email: user.email }
-    },
-
-    /** 退出登录：token 缺失时视为已退出，不做额外校验 */
-    async logout(token) {
-      if (token) {
-        await repository.deleteSession(token)
-      }
-    },
   }
 }

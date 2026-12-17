@@ -1,15 +1,18 @@
 import type { Greeting } from '@platform/types'
 import type { Clock } from 'server/lib/clock'
 
-export interface HealthService {
-  getGreeting(): Greeting
-}
+/** 健康检查业务逻辑：只依赖注入的 Clock，不感知 Hono 与数据库 */
+export class HealthService {
+  private readonly clock: Clock
 
-export function createHealthService(clock: Clock): HealthService {
-  return {
-    getGreeting: () => ({
+  constructor(clock: Clock) {
+    this.clock = clock
+  }
+
+  getGreeting(): Greeting {
+    return {
       message: 'Hello from Hono',
-      time: clock.now().toISOString(),
-    }),
+      time: this.clock.now().toISOString(),
+    }
   }
 }

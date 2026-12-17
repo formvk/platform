@@ -6,9 +6,8 @@ import type { Db } from 'server/db'
 import { createDb } from 'server/db'
 import { AppError } from 'server/shared/errors'
 
-import { createAuthRepository } from '../auth.repository'
-import { createAuthService } from '../auth.service'
-import type { AuthService } from '../auth.service'
+import { AuthRepository } from '../auth.repository'
+import { AuthService } from '../auth.service'
 
 const MIGRATIONS_FOLDER = join(import.meta.dirname, '..', '..', '..', 'db', 'migrations')
 
@@ -28,8 +27,8 @@ beforeEach(async () => {
 
   now = new Date('2026-01-01T00:00:00.000Z')
   tokenSeed = 0
-  service = createAuthService({
-    repository: createAuthRepository(db),
+  service = new AuthService({
+    repository: new AuthRepository(db),
     clock: { now: () => now },
     createToken: () => {
       tokenSeed += 1
