@@ -5,8 +5,8 @@ import { API_BASE } from './api'
 import type { CreateRequestOptions, RequestInstance } from './request'
 import { ApiError, createRequest } from './request'
 
-/** 接口超时时间：本地服务响应很快，超时即视为异常 */
-const TIMEOUT = 15_000
+/** 接口超时时间：需覆盖浏览器本地服务选主、首次建库与转发重试的总耗时 */
+const TIMEOUT = 30_000
 
 export interface CreateAppRequestOptions extends Omit<CreateRequestOptions, 'baseURL'> {
   /** 读取当前登录态 token，存在时自动附加 Authorization 头 */

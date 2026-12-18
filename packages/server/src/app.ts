@@ -27,6 +27,8 @@ export function createServerApp(container: Container = new Container(), rootModu
 
   const root = createRoot(app, '/api')
   root.mount(rootModule, container)
+  // 启动期确认 AuthService 在当前模块图内，漏引 AuthModule 时直接失败而不是等请求时报错
+  container.resolveClass(AuthService)
 
   return { app, root }
 }

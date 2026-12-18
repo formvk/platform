@@ -2,7 +2,7 @@ import type { Context, MiddlewareHandler } from 'hono'
 
 import type { Ctor } from './di'
 
-export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE'
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
 export interface RouteRecord {
   method: HttpMethod
@@ -18,14 +18,14 @@ export interface ControllerRecord {
 
 /** 方法级入参声明：挂载时按顺序解析，依次作为控制器方法最前面的参数 */
 export interface MethodInput {
-  source: 'body' | 'query'
+  source: 'body' | 'form' | 'query' | 'param'
   load: (context: Context) => Promise<unknown>
 }
 
 /** @Get / @Post 等标记的方法 → 路由信息 */
 export const methodRoutes = new WeakMap<Function, { method: HttpMethod; path: string }>()
 
-/** @Body / @Query 标记的方法 → 入参解析器，按装饰器书写顺序排列 */
+/** @Body / @Form / @Query / @Param 标记的方法 → 入参解析器，按装饰器书写顺序排列 */
 export const methodInputs = new WeakMap<Function, MethodInput[]>()
 
 /** 控制器 → 控制器级中间件（@Use） */

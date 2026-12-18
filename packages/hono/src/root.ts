@@ -16,7 +16,7 @@ import {
 /** 路由是运行期拼出来的，Hono 的 variadic 泛型推不出具体路径，这里只保留最小必要签名 */
 type RouteRegistrar = (method: string, path: string, ...handlers: MiddlewareHandler[]) => void
 
-const INPUT_LABELS = { body: '@Body', query: '@Query' } as const
+const INPUT_LABELS = { body: '@Body', form: '@Form', query: '@Query', param: '@Param' } as const
 
 /** @Body / @Query / @Use 只能用在带路由的 @Controller 方法上：只扫描当前模块图可达控制器，避免跨模块图误报 */
 function assertControllerDecoratorUsage(target: Ctor<unknown>): void {
@@ -67,6 +67,7 @@ interface PendingRoute {
 function mountModule<E extends Env>(app: Hono<E>, base: string, rootModule: Ctor<unknown>, container: Container): void {
   const graph = collectModuleGraph(rootModule)
 
+  container.restrictToModuleGraph(graph)
   container.applyValues(graph.values)
   validateDependencies(container, graph)
 
@@ -94,9 +95,15 @@ function mountModule<E extends Env>(app: Hono<E>, base: string, rootModule: Ctor
       // 控制器级中间件在前，方法级中间件在后，最后才是路由处理函数
       const middlewares = [...(controllerMiddlewares.get(target) ?? []), ...(methodMiddlewares.get(handler) ?? [])]
 
-      // GET / DELETE 没有请求体，误用 @Body 会在启动时直接暴露
-      if (inputs.some(input => input.source === 'body') && (method === 'GET' || method === 'DELETE')) {
-        throw new Error(`[router] ${target.name}.${key} 是 ${method} 请求，请改用 @Query`)
+      const hasBody = inputs.some(input => input.source === 'body' || input.source === 'form')
+
+      // GET / DELETE 没有请求体，误用 @Body / @Form 会在启动时直接暴露
+      if (hasBody && (method === 'GET' || method === 'DELETE')) {
+        throw new Error(`[router] ${target.name}.${key} 是 ${method} 请求，不能使用 @Body / @Form，请改用 @Query`)
+      }
+
+      if (inputs.some(input => input.source === 'body') && inputs.some(input => input.source === 'form')) {
+        throw new Error(`[router] ${target.name}.${key} 上 @Body 与 @Form 不能同时使用`)
       }
 
       const fullPath = joinPath(base, prefix, path)
@@ -113,6 +120,11 @@ function mountModule<E extends Env>(app: Hono<E>, base: string, rootModule: Ctor
         // 入参按装饰器书写顺序排在前面，之后依次是 context 与 next
         const args = await Promise.all(inputs.map(input => input.load(context)))
         const result = await instance[key](...args, context, next)
+
+        // 允许直接返回 Hono Response（文件下载、流式响应、SSE 等），不再套统一信封
+        if (result instanceof Response) {
+          return result
+        }
 
         // 控制器只返回业务数据，信封与状态码在这里统一处理；undefined 归一为 null，避免序列化时丢掉 data 字段
         return context.json(ok(result ?? null))

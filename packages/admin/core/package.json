@@ -19,8 +19,6 @@
   "dependencies": {
     "@formvk/react": "catalog:",
     "@formvk/reactive": "catalog:",
-    "@formvk/reactive-react": "catalog:",
-    "@platform/hooks": "workspace:*",
     "@platform/server": "workspace:*",
     "@platform/shared": "workspace:*",
     "@platform/types": "workspace:*",

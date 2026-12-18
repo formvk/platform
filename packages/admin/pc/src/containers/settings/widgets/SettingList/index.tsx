@@ -7,7 +7,7 @@ const prefixCls = 'va-settings-list'
 const settingItems = [
   { key: 'audit', label: '操作审计', children: '开启' },
   { key: 'language', label: '界面语言', children: '简体中文' },
-  { key: 'storage', label: '数据存储', children: '浏览器内 SQLite' },
+  { key: 'storage', label: '数据存储', children: '浏览器内 PGlite（PostgreSQL）' },
 ]
 
 /** 配置后台基础配置列表 */

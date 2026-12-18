@@ -17,7 +17,7 @@ export default {
   build: {
     ssr: 'src/main.ts',
     outDir: 'dist',
-    target: 'node20',
+    target: 'node22',
     sourcemap: true,
     minify: false,
     rollupOptions: {

@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import type { Context } from 'hono'
 import { z } from 'zod'
 
-import { Body, Controller, Get, Module, Post, Query, Use, createRoot, errorHandler } from '..'
+import { Body, Controller, Form, Get, Module, Post, Query, Use, createRoot, errorHandler } from '..'
 
 /** 覆盖前缀拼接、动态参数、静态路由优先、入参顺序与类/方法级中间件 */
 @Controller('demo')
@@ -54,6 +54,18 @@ export class DemoController {
   @Get('empty')
   empty() {
     // 不返回值，验证挂载层把 data 归一为 null
+  }
+
+  @Post('upload')
+  @Form(
+    z.object({
+      title: z.string('标题不能为空').min(1, '标题不能为空'),
+      tags: z.array(z.string()).optional(),
+      file: z.instanceof(File).optional(),
+    })
+  )
+  upload(form: { title: string; tags?: string[]; file?: File }) {
+    return { title: form.title, tags: form.tags ?? [], fileName: form.file?.name ?? null, size: form.file?.size ?? 0 }
   }
 }
 
@@ -131,6 +143,44 @@ test('@Body 收到非法 JSON 时返回 400 与中文文案', async () => {
 
   expect(response.status).toBe(400)
   await expect(response.json()).resolves.toEqual({ code: 400, message: '请求体不是合法的 JSON', data: null })
+})
+
+test('@Form 解析 multipart 表单、合并重复字段并保留 File', async () => {
+  const form = new FormData()
+  form.append('title', 'hello')
+  form.append('tags', 'a')
+  form.append('tags', 'b')
+  form.append('file', new File(['file-content'], 'demo.txt', { type: 'text/plain' }))
+
+  const response = await app.request('/api/demo/upload', { method: 'POST', body: form })
+
+  expect(response.status).toBe(200)
+  await expect(response.json()).resolves.toEqual({
+    code: 0,
+    message: 'ok',
+    data: { title: 'hello', tags: ['a', 'b'], fileName: 'demo.txt', size: 12 },
+  })
+})
+
+test('@Form 校验失败返回 schema 文案', async () => {
+  const form = new FormData()
+  form.append('tags', 'a')
+
+  const response = await app.request('/api/demo/upload', { method: 'POST', body: form })
+
+  expect(response.status).toBe(400)
+  await expect(response.json()).resolves.toEqual({ code: 400, message: '标题不能为空', data: null })
+})
+
+test('@Form 收到非表单请求体时返回 400 与中文文案', async () => {
+  const response = await app.request('/api/demo/upload', {
+    method: 'POST',
+    body: JSON.stringify({ title: 'hello' }),
+    headers: { 'content-type': 'application/json' },
+  })
+
+  expect(response.status).toBe(400)
+  await expect(response.json()).resolves.toEqual({ code: 400, message: '请求体不是合法的表单数据', data: null })
 })
 
 test('读取请求体时的非 JSON 语法错误不被伪装成非法 JSON，按 500 处理', async () => {

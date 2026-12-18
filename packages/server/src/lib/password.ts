@@ -1,7 +1,8 @@
 /** Node 22+ 与浏览器都提供 Web Crypto，保证密码哈希两端同构 */
 const ALGORITHM = 'PBKDF2'
 const DIGEST = 'SHA-256'
-const ITERATIONS = 120_000
+/** OWASP 对 PBKDF2-HMAC-SHA256 的推荐迭代次数；旧哈希按自身记录的迭代次数校验 */
+const ITERATIONS = 600_000
 const SALT_BYTES = 16
 const KEY_BITS = 256
 const PREFIX = 'pbkdf2'

@@ -23,11 +23,14 @@ function createRouteDecorator(method: RouteRecord['method']) {
 export const Get = createRouteDecorator('GET')
 export const Post = createRouteDecorator('POST')
 export const Put = createRouteDecorator('PUT')
+export const Patch = createRouteDecorator('PATCH')
 export const Delete = createRouteDecorator('DELETE')
+
+const INPUT_LABELS = { body: '@Body', form: '@Form', query: '@Query', param: '@Param' } as const
 
 /** 入参装饰器：同一方法上每种入参只能声明一次，解析结果按书写顺序排在方法参数最前面 */
 function createInputDecorator(source: MethodInput['source'], load: MethodInput['load']) {
-  const label = source === 'body' ? '@Body' : '@Query'
+  const label = INPUT_LABELS[source]
 
   return (value: Function, context: ClassMethodDecoratorContext): void => {
     const inputs = methodInputs.get(value) ?? []
@@ -47,9 +50,22 @@ export function Body<T>(schema: ZodType<T>) {
   return createInputDecorator('body', async context => validate(schema, await readJson(context)))
 }
 
+/**
+ * 校验 multipart/form-data 表单：字段解析为普通对象，重复字段归并为数组，文件字段保留为 File。
+ * 与 @Body 一样只能用于 POST / PUT / PATCH。
+ */
+export function Form<T>(schema: ZodType<T>) {
+  return createInputDecorator('form', async context => validate(schema, await readForm(context)))
+}
+
 /** 校验查询参数：GET / DELETE 用它，query 值都是字符串，需要类型转换时在 schema 里用 z.coerce */
 export function Query<T>(schema: ZodType<T>) {
   return createInputDecorator('query', async context => validate(schema, context.req.query()))
+}
+
+/** 校验路径参数：路径参数同样是字符串，需要数字等类型时在 schema 里用 z.coerce */
+export function Param<T>(schema: ZodType<T>) {
+  return createInputDecorator('param', async context => validate(schema, context.req.param()))
 }
 
 /** 声明控制器前缀，并把成员方法上的 @Get / @Post 等收集成路由表 */
@@ -107,6 +123,37 @@ async function readJson(context: Context): Promise<unknown> {
 
     throw error
   }
+}
+
+/** 读取 multipart/form-data：非表单内容类型或解析失败时给出统一中文错误 */
+async function readForm(context: Context): Promise<Record<string, string | File | (string | File)[]>> {
+  let form: globalThis.FormData
+
+  try {
+    form = await context.req.formData()
+  } catch (error) {
+    if (error instanceof TypeError || error instanceof SyntaxError) {
+      throw new AppError('INVALID_INPUT', '请求体不是合法的表单数据')
+    }
+
+    throw error
+  }
+
+  const fields: Record<string, string | File | (string | File)[]> = {}
+
+  for (const [key, value] of form.entries()) {
+    const existing = fields[key]
+
+    if (existing === undefined) {
+      fields[key] = value
+    } else if (Array.isArray(existing)) {
+      existing.push(value)
+    } else {
+      fields[key] = [existing, value]
+    }
+  }
+
+  return fields
 }
 
 /** 统一的校验出口：失败取第一条 issue 的 message，与其他业务错误走同一套错误映射 */

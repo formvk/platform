@@ -63,7 +63,12 @@ export function createDataSourceMiddleware(options: DataSourceMiddlewareOptions)
     }
 
     if (!isDataSourceRegistered(dataSourceId)) {
-      throw new AppError('INVALID_INPUT', '数据源不存在或未启用')
+      // 统一返回 401，避免通过 400/401 状态码差异探测租户是否已登记
+      if (isBootstrap) {
+        throw new AppError('UNAUTHORIZED', '数据源不存在或未启用')
+      }
+
+      throw new AppError('UNAUTHORIZED', token ? '登录状态已失效，请重新登录' : '访问该数据源需要登录')
     }
 
     const db = await getDataSource(dataSourceId)

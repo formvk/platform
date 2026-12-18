@@ -1,6 +1,6 @@
 /// <reference types="@proj-airi/unplugin-drizzle-orm-migrations/types" />
 import { migrate } from '@proj-airi/drizzle-orm-browser-migrator/pglite'
-import { AxiosError, CanceledError } from 'axios'
+import { AxiosError } from 'axios'
 import type { AxiosAdapter, AxiosResponse, InternalAxiosRequestConfig, ResponseType } from 'axios'
 import type { Hono } from 'hono'
 import migrations from 'virtual:drizzle-migrations.sql'
@@ -10,14 +10,15 @@ import { DEFAULT_DATA_SOURCE_ID, getDataSource, setDataSourceInitializer } from 
 import type { AppEnv } from '../shared/context'
 import type { LocalServerRequestBody, LocalServerResponseBody } from './body'
 import { readLocalServerResponseBody, toFetchBody, toLocalServerRequestBody } from './body'
+import { withRequestGuard } from './request-guard'
 import { resolveLocalRequestUrl } from './request-url'
 
 /** 同 origin 只允许一个标签页持有数据库，用 Web Locks 选主 */
 const LOCK_NAME = 'platform-local-server'
 /** 非 leader 标签页把请求经 BroadcastChannel 转给 leader */
 const CHANNEL_NAME = 'platform-local-server'
-/** 等 leader 响应的时长，需覆盖其首次建库与迁移 */
-const FORWARD_TIMEOUT = 8_000
+/** 等 leader 响应的时长，需覆盖其首次建库与迁移；两次转发总耗时需小于 axios 请求超时 */
+const FORWARD_TIMEOUT = 10_000
 /** leader 刚关闭时转发会失败，重新选主后再试一次 */
 const MAX_ATTEMPTS = 2
 
@@ -85,17 +86,33 @@ export async function requestLocalServer(url: string, init: LocalServerRequestIn
 
 /** 首次请求时选主：抢到锁的标签页建库并常驻，其余标签页作为 follower 转发 */
 function ensureRole(): Promise<void> {
-  election ??= elect()
+  if (!election) {
+    election = elect().catch(error => {
+      // 初始化失败时清掉选主结果，下次请求重新竞争，避免长期停留在 follower 空等转发超时
+      election = null
+      role = 'pending'
+      throw error
+    })
+  }
+
   return election
 }
 
 async function elect(): Promise<void> {
   if (!channel || !('locks' in navigator)) {
     role = 'leader'
-    await ensureApp()
+
+    try {
+      await ensureApp()
+    } catch (error) {
+      role = 'pending'
+      throw error
+    }
+
     return
   }
 
+  let initError: unknown
   const acquired = await new Promise<boolean>(resolve => {
     void navigator.locks
       .request(LOCK_NAME, { ifAvailable: true }, async lock => {
@@ -111,6 +128,7 @@ async function elect(): Promise<void> {
           resolve(true)
         } catch (error) {
           console.error('[local-server] 数据库初始化失败', error)
+          initError = error
           role = 'pending'
           resolve(false)
           return
@@ -124,6 +142,10 @@ async function elect(): Promise<void> {
         resolve(false)
       })
   })
+
+  if (initError) {
+    throw initError
+  }
 
   if (!acquired && role !== 'leader') {
     role = 'follower'
@@ -185,59 +207,6 @@ export function createLocalServerAdapter(): AxiosAdapter {
 
     return response
   }
-}
-
-/** 与 axios 内置适配器一致的超时与取消处理：超时抛 ECONNABORTED，signal 中止抛 CanceledError */
-function withRequestGuard<T>(task: Promise<T>, config: InternalAxiosRequestConfig): Promise<T> {
-  const { timeout, signal } = config
-
-  if (!timeout && !signal) {
-    return task
-  }
-
-  return new Promise<T>((resolve, reject) => {
-    let settled = false
-    let timer: ReturnType<typeof setTimeout> | undefined
-
-    function cleanup(): void {
-      if (timer) {
-        clearTimeout(timer)
-      }
-      signal?.removeEventListener?.('abort', handleAbort)
-    }
-
-    function finish(settle: () => void): void {
-      if (settled) {
-        return
-      }
-
-      settled = true
-      cleanup()
-      settle()
-    }
-
-    function handleAbort(): void {
-      finish(() => reject(new CanceledError('canceled', config)))
-    }
-
-    if (signal?.aborted) {
-      handleAbort()
-      return
-    }
-
-    if (timeout) {
-      timer = setTimeout(() => {
-        finish(() => reject(new AxiosError(`timeout of ${timeout}ms exceeded`, AxiosError.ECONNABORTED, config)))
-      }, timeout)
-    }
-
-    signal?.addEventListener?.('abort', handleAbort, { once: true })
-
-    task.then(
-      value => finish(() => resolve(value)),
-      error => finish(() => reject(error))
-    )
-  })
 }
 
 /**

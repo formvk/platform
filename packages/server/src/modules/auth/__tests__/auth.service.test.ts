@@ -117,6 +117,30 @@ test('getCurrentUser 校验会话有效期，过期后抛 UNAUTHORIZED', async (
   })
 })
 
+test('连续登录失败达到上限后返回 TOO_MANY_REQUESTS', async () => {
+  await service.register(db, { email: 'limit@example.com', password: 'password123' })
+
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    await expect(service.login(db, { email: 'limit@example.com', password: 'wrong-password' })).rejects.toMatchObject({
+      code: 'UNAUTHORIZED',
+    })
+  }
+
+  await expect(service.login(db, { email: 'limit@example.com', password: 'password123' })).rejects.toMatchObject({
+    code: 'TOO_MANY_REQUESTS',
+  })
+})
+
+test('签发新会话时清理已过期会话', async () => {
+  await service.register(db, { email: 'cleanup@example.com', password: 'password123' })
+
+  now = new Date('2026-01-09T00:00:00.000Z')
+  await service.login(db, { email: 'cleanup@example.com', password: 'password123' })
+
+  const result = await db.execute(sql`SELECT count(*)::int AS total FROM sessions`)
+  expect(result.rows[0]).toEqual({ total: 1 })
+})
+
 test('logout 删除会话，重复退出与空 token 都不报错', async () => {
   const session = await service.register(db, { email: 'jack@example.com', password: 'password123' })
 

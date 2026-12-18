@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 
-import { Body, Container, Controller, Get, Module, Post, Query, Use } from '@platform/hono'
+import { Body, Container, Controller, Get, Module, Param, Patch, Post, Query, Use } from '@platform/hono'
 import type { ApiResponse, AuthSession } from '@platform/types'
 import { migrate } from 'drizzle-orm/pglite/migrator'
 import type { Context } from 'hono'
@@ -52,6 +52,18 @@ export class ProbeController {
   @Body(z.object({ title: z.string() }))
   mix(query: { page: number }, body: { title: string }, context: Context) {
     return { page: query.page, title: body.title, method: context.req.method }
+  }
+
+  @Patch('items/:id')
+  @Param(z.object({ id: z.coerce.number() }))
+  @Body(z.object({ title: z.string() }))
+  update(param: { id: number }, body: { title: string }) {
+    return { id: param.id, title: body.title }
+  }
+
+  @Get('raw')
+  raw() {
+    return new Response('raw-file', { status: 200, headers: { 'content-type': 'text/plain' } })
   }
 }
 
@@ -120,6 +132,13 @@ test('注册入参非法时返回 400 与对应文案', async () => {
   const shortPassword = await postJson('/api/auth/register', { email: 'short@example.com', password: 'short' })
   expect(shortPassword.status).toBe(400)
   await expect(shortPassword.json()).resolves.toEqual({ code: 400, message: '密码至少 8 位', data: null })
+
+  const longPassword = await postJson('/api/auth/register', {
+    email: 'long@example.com',
+    password: 'a'.repeat(129),
+  })
+  expect(longPassword.status).toBe(400)
+  await expect(longPassword.json()).resolves.toEqual({ code: 400, message: '密码最多 128 位', data: null })
 })
 
 test('登录态：me 需要 token，logout 后失效', async () => {
@@ -287,7 +306,7 @@ test('非法数据源标识返回 400 统一信封', async () => {
   })
 })
 
-test('未登记的数据源请求头返回 400', async () => {
+test('未登记的数据源请求头返回 401，避免用状态码探测租户是否存在', async () => {
   const response = await app.request('/api/auth/login', {
     method: 'POST',
     headers: {
@@ -297,9 +316,9 @@ test('未登记的数据源请求头返回 400', async () => {
     body: JSON.stringify({ email: 'nobody@example.com', password: 'password123' }),
   })
 
-  expect(response.status).toBe(400)
+  expect(response.status).toBe(401)
   await expect(response.json()).resolves.toEqual({
-    code: 400,
+    code: 401,
     message: '数据源不存在或未启用',
     data: null,
   })
@@ -339,6 +358,33 @@ test('动态路由参数通过 context.req.param 读取', async () => {
 
   expect(response.status).toBe(200)
   await expect(response.json()).resolves.toEqual({ code: 0, message: 'ok', data: { id: '42' } })
+})
+
+test('@Patch 与 @Param 校验路径参数，非法时返回 400', async () => {
+  const response = await app.request('/api/probe/items/42', {
+    method: 'PATCH',
+    body: JSON.stringify({ title: 'updated' }),
+    headers: { 'content-type': 'application/json' },
+  })
+
+  expect(response.status).toBe(200)
+  await expect(response.json()).resolves.toEqual({ code: 0, message: 'ok', data: { id: 42, title: 'updated' } })
+
+  const invalid = await app.request('/api/probe/items/abc', {
+    method: 'PATCH',
+    body: JSON.stringify({ title: 'updated' }),
+    headers: { 'content-type': 'application/json' },
+  })
+
+  expect(invalid.status).toBe(400)
+})
+
+test('控制器直接返回 Response 时原样透传，不套统一信封', async () => {
+  const response = await app.request('/api/probe/raw')
+
+  expect(response.status).toBe(200)
+  expect(response.headers.get('content-type')).toContain('text/plain')
+  await expect(response.text()).resolves.toBe('raw-file')
 })
 
 test('@Query 解析查询参数，非法时返回 400', async () => {

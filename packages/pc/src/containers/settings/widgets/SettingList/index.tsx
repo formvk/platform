@@ -7,7 +7,7 @@ const prefixCls = 'vk-settings-list'
 const settingItems = [
   { key: 'theme', label: '主题', children: '跟随系统' },
   { key: 'language', label: '语言', children: '简体中文' },
-  { key: 'storage', label: '数据存储', children: '浏览器内 SQLite' },
+  { key: 'storage', label: '数据存储', children: '浏览器内 PGlite（PostgreSQL）' },
 ]
 
 /** 基础配置列表 */

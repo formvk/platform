@@ -206,8 +206,15 @@ export class Container {
   /** 已执行过 onModuleInit 的实例，保证 init 幂等 */
   private readonly initialized = new Set<object>()
 
+  /** 挂载模块图后只允许解析图内声明过的 token；null 表示未限制（单元测试或独立使用容器） */
+  private allowedTokens: Set<Token> | null = null
+
   /** 取单例：未注册时立刻报错，避免运行到一半才发现漏了 @Injectable */
   resolve<T>(token: Token): T {
+    if (this.allowedTokens && !this.allowedTokens.has(token)) {
+      throw new Error(`[di] ${getTokenClass(token)?.name ?? String(token)} 未在当前模块图中声明`)
+    }
+
     // 用 has 判断而不是 if (value)，避免 value 为 0 / '' / false 的 value 依赖被当成未命中
     if (this.instances.has(token)) {
       return this.instances.get(token) as T
@@ -248,7 +255,9 @@ export class Container {
 
   /** 在容器里注册 / 覆盖值依赖，只影响当前容器 */
   provide<T>(target: Token | Ctor<T>, value: T): void {
-    this.instances.set(normalizeKey(target), value)
+    const key = normalizeKey(target)
+    this.instances.set(key, value)
+    this.allowedTokens?.add(key)
   }
 
   /** 写入模块图收集到的 values：不覆盖容器里已有的 provide 覆盖 */
@@ -260,6 +269,56 @@ export class Container {
         this.instances.set(key, value)
       }
     }
+  }
+
+  /**
+   * 把容器限定在当前模块图内：挂载后请求期只能解析图内 providers / controllers / values
+   * 及其 @Inject 依赖链，防止 resolveClass 绕过 @Module 声明偷偷实例化未声明类。
+   */
+  restrictToModuleGraph(graph: ModuleGraph): void {
+    const allowed = new Set<Token>()
+    const visitedClasses = new Set<Ctor<unknown>>()
+
+    const visitClass = (target: Ctor<unknown>): void => {
+      if (visitedClasses.has(target)) {
+        return
+      }
+
+      visitedClasses.add(target)
+      allowed.add(ensureToken(target))
+
+      for (const getTarget of getClassDependencies(target)) {
+        const dependency = getTarget()
+        const key = normalizeKey(dependency)
+
+        allowed.add(key)
+
+        if (typeof dependency === 'function') {
+          visitClass(dependency)
+          continue
+        }
+
+        const dependencyClass = getTokenClass(key)
+
+        if (dependencyClass) {
+          visitClass(dependencyClass)
+        }
+      }
+    }
+
+    for (const provider of graph.providers) {
+      visitClass(provider)
+    }
+
+    for (const controller of graph.controllers) {
+      visitClass(controller)
+    }
+
+    for (const { token } of graph.values) {
+      allowed.add(normalizeKey(token))
+    }
+
+    this.allowedTokens = allowed
   }
 
   /** token 在当前容器里是否可解析（已提供实例或 @Injectable(Symbol) / @Controller 登记过） */

@@ -19,5 +19,5 @@ export const sessions = pgTable(
     createdAt: text('created_at').notNull(),
     expiresAt: text('expires_at').notNull(),
   },
-  table => [index('sessions_user_id_index').on(table.userId)]
+  table => [index('sessions_user_id_index').on(table.userId), index('sessions_expires_at_index').on(table.expiresAt)]
 )

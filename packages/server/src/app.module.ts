@@ -8,7 +8,7 @@ import { HealthModule } from './modules/health/health.module'
 
 /**
  * 根模块：注册全局值依赖，并显式引入各业务模块。
- * imports 只用于触发模块文件执行（@Injectable / @Module 在 import 时生效）。
+ * imports 决定模块图范围：只有从根模块可达的模块，其 providers / controllers / values 才会被收集和挂载。
  */
 @Module({
   imports: [AdminModule, AuthModule, HealthModule],

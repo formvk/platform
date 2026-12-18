@@ -42,6 +42,8 @@ const opening = new Map<string, Promise<Db>>()
 /** 服务端允许按请求打开的数据源白名单：默认数据源始终允许，请求头不能凭空创建任意库 */
 const registeredDataSources = new Set<string>()
 let initializer: DataSourceInitializer | null = null
+/** closeDb 时递增，用于阻止正在打开的数据源在关闭后写回缓存 */
+let generation = 0
 
 /** 注册数据源初始化器：运行时（Node / 浏览器）各自把迁移挂在这里，新数据源首次打开时自动执行一次 */
 export function setDataSourceInitializer(next: DataSourceInitializer | null): void {
@@ -94,39 +96,35 @@ export function getDataSource(dataSourceId: string): Promise<Db> {
     return pending
   }
 
-  const promise = openDataSource(dataSourceId).finally(() => {
-    opening.delete(dataSourceId)
+  const promise = openDataSource(dataSourceId, generation).finally(() => {
+    // closeDb 后可能已经重新打开了同 id 的新 Promise，只清理自己
+    if (opening.get(dataSourceId) === promise) {
+      opening.delete(dataSourceId)
+    }
   })
 
   opening.set(dataSourceId, promise)
   return promise
 }
 
-async function openDataSource(dataSourceId: string): Promise<Db> {
+async function openDataSource(dataSourceId: string, currentGeneration: number): Promise<Db> {
   const db = createDb(resolveDataDir(dataSourceId))
 
   try {
     if (initializer) {
       await initializer(db)
     }
-
-    dataSources.set(dataSourceId, db)
-    return db
   } catch (error) {
     await db.$client.close().catch(() => undefined)
     throw error
   }
-}
 
-/** 同步取默认数据源：兼容旧调用，不触发初始化器；运行时请统一用 getDataSource() */
-export function getDb(): Db {
-  const ready = dataSources.get(DEFAULT_DATA_SOURCE_ID)
-  if (ready) {
-    return ready
+  if (currentGeneration !== generation) {
+    await db.$client.close().catch(() => undefined)
+    throw new Error(`[db] 数据源已关闭：${dataSourceId}`)
   }
 
-  const db = createDb(resolveDataDir(DEFAULT_DATA_SOURCE_ID))
-  dataSources.set(DEFAULT_DATA_SOURCE_ID, db)
+  dataSources.set(dataSourceId, db)
   return db
 }
 
@@ -137,9 +135,14 @@ export function setDb(db: Db | null): void {
 
 /** 关闭并清空全部数据源：Node 关闭 / dev 热重载时释放所有 PGlite 数据目录 */
 export async function closeDb(): Promise<void> {
+  generation += 1
+  const pendingOpens = [...opening.values()]
+  opening.clear()
+  // 先等待正在打开的数据源结束（它们会因 generation 变化关闭连接并抛错），再关闭已就绪连接
+  await Promise.allSettled(pendingOpens)
+
   const dbs = [...dataSources.values()]
   dataSources.clear()
-  opening.clear()
   registeredDataSources.clear()
 
   await Promise.all(dbs.map(db => db.$client.close().catch(() => undefined)))

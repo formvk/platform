@@ -1,5 +1,5 @@
 import { Injectable } from '@platform/hono'
-import { and, eq, gt } from 'drizzle-orm'
+import { and, eq, gt, lte } from 'drizzle-orm'
 import type { DbExecutor } from 'server/db'
 
 import { sessions, users } from './auth.schema'
@@ -75,5 +75,10 @@ export class AuthRepository {
 
   async deleteSession(db: DbExecutor, token: string): Promise<void> {
     await db.delete(sessions).where(eq(sessions.token, token))
+  }
+
+  /** 清理已过期会话，避免会话表无限增长 */
+  async deleteExpiredSessions(db: DbExecutor, now: string): Promise<void> {
+    await db.delete(sessions).where(lte(sessions.expiresAt, now))
   }
 }
