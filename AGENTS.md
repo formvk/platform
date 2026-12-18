@@ -101,7 +101,7 @@ src/
 - **分层与装饰器各守边界**：`controller → service → repository → db` 的分层始终保留；`@platform/hono` 只负责 HTTP 绑定（路由、入参、中间件、信封）与进程级 DI / 模块图，不再扩张成请求作用域 / 拦截器。`@Module` 只做 `providers / controllers / values` 声明，不加新语义。
 - **DI 只服务进程级依赖**：`provide` / `resolve` 只用于时钟、token 生成器、配置与无状态单例；请求级数据（当前用户、租户、数据源、事务）一律走 `AppEnv` + 中间件 `context.set`，不要塞进容器。
 - **动态数据域用 Hono 原生子应用**：表结构、外部数据源这类由运行期元数据驱动的域，写成 `createXxxRoutes(deps)` 返回 `Hono<AppEnv>`，在 `app.ts` 里用 `app.route('/api/xxx', ...)` 挂载（与 `root` 互不影响），依赖显式传参；不要为每张表生成 controller 或 repository。
-- **多数据源按请求解析，不放进容器**：`db/index.ts` 是数据源注册中心，`getDataSource(dataSourceId)` 按 `dataSourceId` 懒创建 / 复用 PGlite 连接（默认 `default`，其余数据源由 `resolveDataDir` 派生独立目录 / IndexedDB 名），新数据源首次打开时通过 `setDataSourceInitializer` 自动执行一次迁移；只允许默认数据源及 `registerDataSource(id)` / `setDataSource(id, db)` 登记过的数据源，请求头不能凭空创建任意租户库。`AppEnv` 里带 `dataSourceId` 与 `db`，`app.ts` 的全局 `createDataSourceMiddleware` 负责请求级解析与权限校验：`/api/auth/login`、`/api/auth/register` 等未登录入口可按 `x-data-source-id`（缺省 `default`、校验 `[a-zA-Z0-9_-]{1,64}`）选择已登记租户；其余请求若携带会话 token，则数据源以 token 中绑定的标识为准（token 格式 `<dataSourceId>.<random>`，`x-data-source-id` 与之冲突返回 401），非默认数据源还会用 `AuthService.getCurrentUser(db, token)` 校验会话确实在该租户库有效后才写入 `context`；未携带 token 时只允许访问默认数据源，非默认数据源返回 401。控制器用 `context.get('db')` 显式传给 service 与 repository（仓储方法接收 `Db`，不再在构造期默认 `getDb()`）。`setDataSource(id, db)` 用于测试或外部托管连接，`closeDb()` 关闭全部已打开数据源。
+- **多数据源按请求解析，不放进容器**：`db/index.ts` 是数据源注册中心，`getDataSource(dataSourceId)` 按 `dataSourceId` 懒创建 / 复用 PGlite 连接（默认 `default`，其余数据源由 `resolveDataDir` 派生独立目录 / IndexedDB 名），新数据源首次打开时通过 `setDataSourceInitializer` 自动执行一次迁移；只允许默认数据源及 `registerDataSource(id)` / `setDataSource(id, db)` 登记过的数据源，请求头不能凭空创建任意租户库。`AppEnv` 里带 `dataSourceId` 与 `db`，`app.ts` 的全局 `createDataSourceMiddleware` 负责请求级解析与权限校验：`/api/auth/login`、`/api/auth/register` 等未登录入口可按 `x-data-source-id`（缺省 `default`、校验 `[a-zA-Z0-9_-]{1,64}`）选择已登记租户；其余请求若携带会话 token，则数据源以 token 中绑定的标识为准（token 格式 `<dataSourceId>.<random>`，`x-data-source-id` 与之冲突返回 401），无论默认还是租户数据源都会用 `AuthService.getCurrentUser(db, token)` 校验会话真实有效并写入 `context.user`；未携带 token 时只允许访问默认数据源，非默认数据源返回 401。控制器用 `context.get('db')` 显式传给 service 与 repository（仓储方法接收 `Db`，不再在构造期默认 `getDb()`）。`setDataSource(id, db)` 用于测试或外部托管连接，`closeDb()` 关闭全部已打开数据源。
 - **浏览器内服务仅作本地演示**：`VITE_LOCAL_SERVER=1` 的 PGlite + Hono 用于本地与静态站演示，表规模与首次迁移耗时不适合生产；生产走 `apps/server`，两端只共享 `packages/server` 的分层与业务代码。
 
 ## 前端包目录结构
@@ -283,18 +283,19 @@ pnpm build           # 构建服务端、入口与四个前端
 
 ### 路由
 
-- 路由统一用 `react-router` 8 的 data router：路由表集中放在 `apps/*/src/router/routes.tsx`，用 `createBrowserRouter` 声明并导出 `router`；`apps/*/src/App.tsx` 只负责 `RouterProvider` 与错误边界，不写路由细节。页面组件放对应 `packages/{pc,mobile,admin/pc,admin/mobile}/src/containers`。
-- 需要 `useNavigate` 等 hook 的路由包装组件放同目录 `route-elements.tsx`，保证 `routes.tsx` 只导出 `router`，否则会触发 `react/only-export-components` 警告。
+- 路由统一用 `react-router` 8 的 data router：路由表集中放在 `apps/*/src/router/routes.tsx`，用 `createBrowserRouter` 声明并导出 `router`；`apps/*/src/App.tsx` 只负责 `RouterProvider` 与错误边界，不写路由细节。页面逻辑放各端 `apps/*/src/pages/<page>/index.tsx`（一个页面一个目录），由 `apps/*/src/pages/index.ts` 统一导出，`routes.tsx` 只导出 `router` 并从 `../pages` 引用页面组件，避免触发 `react/only-export-components` 警告。
+- 页面组件只负责路由跳转与参数读取（`useNavigate` / `useSearchParams` 等），具体 UI 与业务组合复用 `packages/{pc,mobile,admin/pc,admin/mobile}` 的 `containers`。
 - basename 一律通过 `resolveRouterBase(import.meta.env.BASE_URL, 聚合前缀, window.location.pathname)` 计算，不要直接写死 `import.meta.env.BASE_URL`。
-- 当前 PC 与移动端四个页面：`/`（首页）、`/login`（登录）、`/register`（注册）、`/settings`（设置）；配置后台两端仍为 `/` 与 `/settings`。未命中的路径 `Navigate` 回 `/`。新增页面时在 `containers` 下建目录并补齐 barrel，再在对应端的 `router/routes.tsx` 里注册。
+- 当前 PC 与移动端四个页面：`/`（首页）、`/login`（登录）、`/register`（注册）、`/settings`（设置）；配置后台两端仍为 `/` 与 `/settings`。未命中的路径 `Navigate` 回 `/`。新增页面时在 `apps/<端>/src/pages` 下建目录并补齐 barrel，再在对应端的 `router/routes.tsx` 里注册。
 
 ### 登录注册
 
-- 只有 PC 与移动端提供登录注册页（`packages/{pc,mobile}/src/containers/{login,register}`），配置后台两端不接入。
-- 接口：`POST /platform/api/auth/register`（201）、`POST /platform/api/auth/login`、`GET /platform/api/auth/me`、`POST /platform/api/auth/logout`；登录态用服务端 session token，token 格式为 `<dataSourceId>.<随机串>`（绑定签发时的数据源，兼容旧版无前缀 token 按 `default` 解析），前端通过 `Authorization: Bearer <token>` 回传，token 存 `localStorage`（键 `platform.auth.token`）。`GET /auth/me` 用方法级 `@Use(authMiddleware)` 校验 token 并写入 `context.user`，控制器直接返回该用户。
+- 只有 PC 与移动端提供登录注册页（页面逻辑在 `apps/{pc,mobile}/src/pages/{login,register}`，UI 容器在 `packages/{pc,mobile}/src/containers/{login,register}`），配置后台两端不接入。
+- PC / 移动端请求拦截器收到 401（登录、注册接口除外）会清理登录态并跳转 `/login?redirect=<当前路由路径>`；登录 / 注册页读取 `redirect`，成功后回跳原页面（`resolveRedirectPath` 只允许站内路径，登录 / 注册页自身与外部地址回落到 `/`）。
+- 接口：`POST /platform/api/auth/register`（201）、`POST /platform/api/auth/login`、`GET /platform/api/auth/me`、`POST /platform/api/auth/logout`；登录态用服务端 session token，token 格式为 `<dataSourceId>.<随机串>`（绑定签发时的数据源，兼容旧版无前缀 token 按 `default` 解析），前端通过 `Authorization: Bearer <token>` 回传，token 存 `localStorage`（键 `platform.auth.token`）。全局数据源中间件会校验 token 并写入 `context.user`，`@Use(authMiddleware)` 据此要求登录（`GET /auth/me` 与配置后台 `/admin/stats` 均已启用），控制器直接读取该用户。
 - 密码哈希用 Web Crypto 的 PBKDF2-SHA256（禁止 import `node:crypto`），存储格式为 `pbkdf2$<迭代次数>$<盐 hex>$<哈希 hex>`；session 表保存 token 与 7 天有效期，过期由 `GET /auth/me` 与登录态读取自然失效。
 - 业务错误统一抛 `AppError`（`INVALID_INPUT` / `UNAUTHORIZED` / `CONFLICT` / `NOT_FOUND`），由 `app.onError`（`@platform/hono` 的 `errorHandler`）映射为 400 / 401 / 409 / 404，响应体为 `fail(status, message)` 的 `{ code, message, data: null }`。
-- 前端登录态与接口封装在 `@platform/core` 的 `services/auth.ts`（`AuthService`）、`shared/auth.ts`（token 存储）与 `hooks/use-auth.ts`，页面只拿 `onSuccess` / `onBack` / `onLogin` / `onRegister` 回调，不直接依赖路由。
+- 前端登录态与接口封装在 `@platform/core` 的 `services/auth.ts`（`AuthService`）、`shared/auth.ts`（token 存储，实现在 `@platform/shared`）与 `hooks/use-auth.ts`，页面只拿 `onSuccess` / `onBack` / `onLogin` / `onRegister` 回调，不直接依赖路由；配置后台请求实例共用 `@platform/shared` 的 `createAppRequest`，同样自动携带登录态 token。
 
 ### GitHub Pages
 

@@ -75,6 +75,20 @@ test('重复邮箱注册抛 CONFLICT，且不会写入第二条用户', async ()
   expect(result.rows[0]).toEqual({ total: 1 })
 })
 
+test('并发注册同一邮箱只有一个成功，另一个返回 CONFLICT', async () => {
+  const results = await Promise.allSettled([
+    service.register(db, { email: 'race@example.com', password: 'password123' }),
+    service.register(db, { email: 'race@example.com', password: 'password123' }),
+  ])
+
+  const fulfilled = results.filter(result => result.status === 'fulfilled')
+  const rejected = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected')
+
+  expect(fulfilled).toHaveLength(1)
+  expect(rejected).toHaveLength(1)
+  expect(rejected[0]?.reason).toMatchObject({ name: 'AppError', code: 'CONFLICT', message: '该邮箱已注册' })
+})
+
 test('登录成功签发新会话，密码错误抛 UNAUTHORIZED', async () => {
   await service.register(db, { email: 'jack@example.com', password: 'password123' })
 

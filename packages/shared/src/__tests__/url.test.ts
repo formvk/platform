@@ -1,4 +1,4 @@
-import { buildQuery, joinURL, resolveRouterBase } from '../index'
+import { buildQuery, joinURL, resolveRedirectPath, resolveRouterBase, stripRouterBase, withRedirect } from '../index'
 
 test('joinURL 拼接 base 与 path', () => {
   expect(joinURL('/api', 'hello')).toBe('/api/hello')
@@ -33,4 +33,30 @@ test('resolveRouterBase 未命中自身 base 时退回归属的聚合前缀', ()
 
 test('resolveRouterBase 不把相似前缀当成同一路径段', () => {
   expect(resolveRouterBase('/platform/pc/', '/platform/', '/platform/pc-other')).toBe('/platform/')
+})
+
+test('stripRouterBase 去掉 basename 得到 router 内部路径', () => {
+  expect(stripRouterBase('/platform/pc/settings', '/platform/pc/')).toBe('/settings')
+  expect(stripRouterBase('/platform/settings', '/platform/')).toBe('/settings')
+  expect(stripRouterBase('/platform/', '/platform/')).toBe('/')
+  expect(stripRouterBase('/platform/pc', '/platform/pc/')).toBe('/')
+  expect(stripRouterBase('/platform/pc-other', '/platform/pc/')).toBe('/platform/pc-other')
+})
+
+test('resolveRedirectPath 只允许站内路径，并拒绝登录 / 注册页与外部地址', () => {
+  expect(resolveRedirectPath('/settings?tab=1')).toBe('/settings?tab=1')
+  expect(resolveRedirectPath(' /settings#section ')).toBe('/settings#section')
+  expect(resolveRedirectPath(undefined)).toBe('/')
+  expect(resolveRedirectPath('')).toBe('/')
+  expect(resolveRedirectPath('https://evil.com')).toBe('/')
+  expect(resolveRedirectPath('//evil.com')).toBe('/')
+  expect(resolveRedirectPath('/\\evil.com')).toBe('/')
+  expect(resolveRedirectPath('/login?redirect=/settings')).toBe('/')
+  expect(resolveRedirectPath('/register')).toBe('/')
+})
+
+test('withRedirect 附加 redirect 参数，根路径不附加', () => {
+  expect(withRedirect('/register', '/settings?tab=1')).toBe('/register?redirect=%2Fsettings%3Ftab%3D1')
+  expect(withRedirect('/login', '/')).toBe('/login')
+  expect(withRedirect('/login', '')).toBe('/login')
 })

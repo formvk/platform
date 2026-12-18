@@ -13,6 +13,9 @@ export { DEFAULT_DATA_SOURCE_ID }
  */
 export type Db = PgliteDatabase<typeof schema> & { $client: PGlite }
 
+/** 仓储可用的执行器：普通 Db 或 db.transaction 回调里的事务对象 */
+export type DbExecutor = Pick<Db, 'select' | 'insert' | 'update' | 'delete'>
+
 /** 新数据源首次打开时执行的初始化（Node / 浏览器各自注册自己的迁移实现） */
 export type DataSourceInitializer = (db: Db) => Promise<void> | void
 

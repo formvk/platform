@@ -1,6 +1,7 @@
 /// <reference types="@proj-airi/unplugin-drizzle-orm-migrations/types" />
 import { migrate } from '@proj-airi/drizzle-orm-browser-migrator/pglite'
-import type { AxiosAdapter, InternalAxiosRequestConfig, ResponseType } from 'axios'
+import { AxiosError, CanceledError } from 'axios'
+import type { AxiosAdapter, AxiosResponse, InternalAxiosRequestConfig, ResponseType } from 'axios'
 import type { Hono } from 'hono'
 import migrations from 'virtual:drizzle-migrations.sql'
 
@@ -9,6 +10,7 @@ import { DEFAULT_DATA_SOURCE_ID, getDataSource, setDataSourceInitializer } from 
 import type { AppEnv } from '../shared/context'
 import type { LocalServerRequestBody, LocalServerResponseBody } from './body'
 import { readLocalServerResponseBody, toFetchBody, toLocalServerRequestBody } from './body'
+import { resolveLocalRequestUrl } from './request-url'
 
 /** 同 origin 只允许一个标签页持有数据库，用 Web Locks 选主 */
 const LOCK_NAME = 'platform-local-server'
@@ -148,26 +150,94 @@ function ensureApp(): Promise<Hono<AppEnv>> {
 
 /**
  * axios 适配器：把请求交给浏览器内的 Hono 应用，PC 与配置后台共用这一份。
- * axios 的 config.url 只有相对路径，baseURL（/platform/api）需要拼回去再去掉 /platform，
- * 这样得到的 /api/auth/login 与 Node 侧路由一致；响应体仍是统一信封，交给请求层解析。
+ * 与 axios 内置适配器一致地处理 params、timeout、signal 与 validateStatus，响应体仍是统一信封。
  */
 export function createLocalServerAdapter(): AxiosAdapter {
   return async config => {
-    const url = `${(config.baseURL ?? '').replace(/^\/platform/, '')}${config.url ?? ''}`
-    const result = await requestLocalServer(url, {
-      method: (config.method ?? 'get').toUpperCase(),
-      headers: toRequestHeaders(config.headers),
-      body: await toLocalServerRequestBody(config.data),
-    })
+    const result = await withRequestGuard(
+      requestLocalServer(resolveLocalRequestUrl(config), {
+        method: (config.method ?? 'get').toUpperCase(),
+        headers: toRequestHeaders(config.headers),
+        body: await toLocalServerRequestBody(config.data),
+      }),
+      config
+    )
 
-    return {
+    const response: AxiosResponse = {
       data: toResponseData(result, config.responseType),
       status: result.status,
       statusText: 'OK',
       headers: result.contentType ? { 'content-type': result.contentType } : {},
       config,
     }
+
+    const validateStatus = config.validateStatus ?? ((status: number) => status >= 200 && status < 300)
+
+    if (!validateStatus(result.status)) {
+      throw new AxiosError(
+        `Request failed with status code ${result.status}`,
+        result.status >= 500 ? AxiosError.ERR_BAD_RESPONSE : AxiosError.ERR_BAD_REQUEST,
+        config,
+        undefined,
+        response
+      )
+    }
+
+    return response
   }
+}
+
+/** 与 axios 内置适配器一致的超时与取消处理：超时抛 ECONNABORTED，signal 中止抛 CanceledError */
+function withRequestGuard<T>(task: Promise<T>, config: InternalAxiosRequestConfig): Promise<T> {
+  const { timeout, signal } = config
+
+  if (!timeout && !signal) {
+    return task
+  }
+
+  return new Promise<T>((resolve, reject) => {
+    let settled = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+
+    function cleanup(): void {
+      if (timer) {
+        clearTimeout(timer)
+      }
+      signal?.removeEventListener?.('abort', handleAbort)
+    }
+
+    function finish(settle: () => void): void {
+      if (settled) {
+        return
+      }
+
+      settled = true
+      cleanup()
+      settle()
+    }
+
+    function handleAbort(): void {
+      finish(() => reject(new CanceledError('canceled', config)))
+    }
+
+    if (signal?.aborted) {
+      handleAbort()
+      return
+    }
+
+    if (timeout) {
+      timer = setTimeout(() => {
+        finish(() => reject(new AxiosError(`timeout of ${timeout}ms exceeded`, AxiosError.ECONNABORTED, config)))
+      }, timeout)
+    }
+
+    signal?.addEventListener?.('abort', handleAbort, { once: true })
+
+    task.then(
+      value => finish(() => resolve(value)),
+      error => finish(() => reject(error))
+    )
+  })
 }
 
 /**

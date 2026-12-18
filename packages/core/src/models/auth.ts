@@ -1,4 +1,5 @@
 import { action, computed, observable } from '@formvk/reactive'
+import { ApiError } from '@platform/shared'
 import type { AuthCredentials, AuthSession, AuthUser } from '@platform/types'
 
 import { authService } from '../services'
@@ -31,8 +32,11 @@ export class AuthModel {
 
     try {
       this.user = await authService.me()
-    } catch {
-      this.reset()
+    } catch (reason) {
+      // 只有会话确实失效（401）才清理本地 token，网络抖动或服务异常保留登录态待下次重试
+      if (reason instanceof ApiError && reason.status === 401) {
+        this.reset()
+      }
     } finally {
       this.loading = false
     }

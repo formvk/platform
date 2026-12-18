@@ -1,45 +1,60 @@
-import { API_BASE, createRequest } from '@platform/shared'
-import type { AxiosAdapter } from 'axios'
+import {
+  ApiError,
+  clearAuthToken,
+  createAppRequest,
+  createLazyAdapter,
+  joinURL,
+  readAuthToken,
+  resolveRouterBase,
+  stripRouterBase,
+} from '@platform/shared'
+import { isAxiosError } from 'axios'
 
-import { readAuthToken } from '../shared/auth'
+/** 登录 / 注册接口本身的 401 由表单展示，不触发跳转 */
+const AUTH_ENDPOINTS = new Set(['/auth/login', '/auth/register'])
+/** 已经在登录 / 注册页时不重复跳转，避免死循环 */
+const AUTH_PATHS = new Set(['/login', '/register'])
 
-/** 接口超时时间：本地服务响应很快，超时即视为异常 */
-const TIMEOUT = 15_000
+let redirecting = false
+
+/**
+ * 401 时清理登录态并带上当前页面地址跳转登录页，
+ * 登录成功后登录页会读取 redirect 参数回跳原页面。
+ */
+function handleUnauthorized(error: unknown): void {
+  if (redirecting || isAuthEndpoint(error)) {
+    return
+  }
+
+  const base = resolveRouterBase(import.meta.env.BASE_URL, '/platform/', window.location.pathname)
+  const routerPathname = stripRouterBase(window.location.pathname, base)
+
+  if (AUTH_PATHS.has(routerPathname)) {
+    return
+  }
+
+  redirecting = true
+  clearAuthToken()
+
+  const redirect = `${routerPathname}${window.location.search}${window.location.hash}`
+  window.location.replace(`${joinURL(base, 'login')}?redirect=${encodeURIComponent(redirect)}`)
+}
+
+function isAuthEndpoint(error: unknown): boolean {
+  const url = error instanceof ApiError || isAxiosError(error) ? error.config?.url : undefined
+  return url !== undefined && AUTH_ENDPOINTS.has(url.split('?')[0] ?? url)
+}
 
 /**
  * 全局请求实例：响应按 { code, message, data } 解包（见 @platform/shared 的 createRequest）。
  * - VITE_LOCAL_SERVER=1：adapter 打到浏览器内的 Hono + PGlite
  * - 不设置：走同源 /platform/api
  */
-export const request = createRequest({ baseURL: API_BASE, timeout: TIMEOUT })
-
-request.interceptors.request.use(config => {
-  const token = readAuthToken()
-
-  if (token) {
-    config.headers.set('Authorization', `Bearer ${token}`)
-  }
-
-  return config
-})
+export const request = createAppRequest({ getToken: readAuthToken, onUnauthorized: handleUnauthorized })
 
 // 保留字面量的 env 读取，未开启本地服务时相关代码在构建阶段会被 tree-shake
 if (import.meta.env.VITE_LOCAL_SERVER === '1') {
-  request.defaults.adapter = createLocalAdapter()
-}
-
-/**
- * 本地服务 adapter：请求转换与 Hono 调用都在 @platform/server/browser/client，
- * 这里只负责按需动态引入，未开启本地服务时它连同 PGlite 一起被 tree-shake。
- */
-function createLocalAdapter(): AxiosAdapter {
-  let adapter: Promise<AxiosAdapter> | null = null
-
-  return async config => {
-    adapter ??= import('@platform/server/browser/client').then(({ createLocalServerAdapter }) =>
-      createLocalServerAdapter()
-    )
-
-    return (await adapter)(config)
-  }
+  request.defaults.adapter = createLazyAdapter(() =>
+    import('@platform/server/browser/client').then(({ createLocalServerAdapter }) => createLocalServerAdapter())
+  )
 }

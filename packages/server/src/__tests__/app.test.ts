@@ -158,8 +158,15 @@ test('登录密码错误返回 401，成功后拿到新会话', async () => {
   await expect(success.json()).resolves.toMatchObject({ code: 0, data: { user: { email: 'login@example.com' } } })
 })
 
-test('GET /api/admin/stats 读取迁移种入的概览数据', async () => {
-  const response = await app.request('/api/admin/stats')
+test('GET /api/admin/stats 需要登录，携带有效会话后读取迁移种入的概览数据', async () => {
+  const anonymous = await app.request('/api/admin/stats')
+  expect(anonymous.status).toBe(401)
+  await expect(anonymous.json()).resolves.toEqual({ code: 401, message: '请先登录', data: null })
+
+  const session = await register('admin@example.com')
+  const response = await app.request('/api/admin/stats', {
+    headers: { authorization: `Bearer ${session.token}` },
+  })
 
   expect(response.status).toBe(200)
   await expect(response.json()).resolves.toEqual({
@@ -167,6 +174,15 @@ test('GET /api/admin/stats 读取迁移种入的概览数据', async () => {
     message: 'ok',
     data: { users: 128, forms: 36, submissions: 12048 },
   })
+})
+
+test('默认数据源上的伪造或失效 token 同样返回 401', async () => {
+  const response = await app.request('/api/auth/me', {
+    headers: { authorization: `Bearer default.${'0'.repeat(64)}` },
+  })
+
+  expect(response.status).toBe(401)
+  await expect(response.json()).resolves.toEqual({ code: 401, message: '登录状态已失效，请重新登录', data: null })
 })
 
 test('数据源由会话 token 绑定，非默认数据源需要有效会话', async () => {

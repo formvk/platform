@@ -19,13 +19,13 @@
     "@platform/hono": "workspace:*",
     "@platform/types": "workspace:*",
     "@proj-airi/drizzle-orm-browser-migrator": "catalog:",
+    "axios": "catalog:",
     "drizzle-orm": "catalog:",
     "hono": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
     "@proj-airi/unplugin-drizzle-orm-migrations": "catalog:",
-    "axios": "catalog:",
     "drizzle-kit": "catalog:"
   }
 }

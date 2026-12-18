@@ -21,7 +21,7 @@ export interface DataSourceMiddlewareOptions {
 /**
  * 请求级数据源解析与权限校验：
  * - 非 bootstrap 请求若携带 Bearer token，数据源以 token 中绑定的数据源为准，并校验请求头不能与它冲突；
- * - 校验通过的会话才能访问非默认数据源（登录/注册入口除外），避免仅靠请求头读取租户数据；
+ * - 携带 token 时无论默认还是租户数据源都校验会话真实有效，并把当前用户写入 context.user；
  * - 只允许打开服务端登记过的数据源，请求头不能凭空创建任意租户库；
  * - 未携带 token 时默认数据源放行，非默认数据源需要先登录。
  */
@@ -68,8 +68,8 @@ export function createDataSourceMiddleware(options: DataSourceMiddlewareOptions)
 
     const db = await getDataSource(dataSourceId)
 
-    if (!isBootstrap && token && dataSourceId !== DEFAULT_DATA_SOURCE_ID) {
-      // 非默认数据源必须验证会话确实在该租户库中有效，避免仅凭伪造 token 前缀读取租户数据
+    if (!isBootstrap && token) {
+      // 任何数据源都必须验证会话真实有效，避免过期或伪造 token 绕过鉴权
       context.set('user', await options.verifySession(db, token))
     }
 

@@ -1,6 +1,6 @@
 import { AppError, Inject, Injectable } from '@platform/hono'
 import type { AuthSession, AuthUser } from '@platform/types'
-import type { Db } from 'server/db'
+import type { Db, DbExecutor } from 'server/db'
 import type { Clock } from 'server/lib/clock'
 import { ClockSymbol } from 'server/lib/clock'
 import { DEFAULT_DATA_SOURCE_ID } from 'server/lib/env'
@@ -26,17 +26,31 @@ export class AuthService {
   private readonly createToken!: () => string
 
   async register(db: Db, input: RegisterInput, dataSourceId = DEFAULT_DATA_SOURCE_ID): Promise<AuthSession> {
-    if (await this.repository.findUserByEmail(db, input.email)) {
-      throw new AppError('CONFLICT', '该邮箱已注册')
+    const passwordHash = await hashPassword(input.password)
+
+    try {
+      // 建用户与签发会话放在同一事务，任一步失败都不会留下无会话用户
+      return await db.transaction(async tx => {
+        if (await this.repository.findUserByEmail(tx, input.email)) {
+          throw new AppError('CONFLICT', '该邮箱已注册')
+        }
+
+        const user = await this.repository.createUser(tx, {
+          email: input.email,
+          passwordHash,
+          createdAt: this.clock.now().toISOString(),
+        })
+
+        return this.issueSession(tx, dataSourceId, { id: user.id, email: user.email })
+      })
+    } catch (error) {
+      // 并发注册时唯一约束可能先于上面的查询触发，统一映射成 409
+      if (isUniqueViolation(error)) {
+        throw new AppError('CONFLICT', '该邮箱已注册')
+      }
+
+      throw error
     }
-
-    const user = await this.repository.createUser(db, {
-      email: input.email,
-      passwordHash: await hashPassword(input.password),
-      createdAt: this.clock.now().toISOString(),
-    })
-
-    return this.issueSession(db, dataSourceId, { id: user.id, email: user.email })
   }
 
   async login(db: Db, input: LoginInput, dataSourceId = DEFAULT_DATA_SOURCE_ID): Promise<AuthSession> {
@@ -73,7 +87,7 @@ export class AuthService {
   }
 
   /** 登录与注册成功后签发会话，token 绑定当前数据源并由调用方保存 */
-  private async issueSession(db: Db, dataSourceId: string, user: AuthUser) {
+  private async issueSession(db: DbExecutor, dataSourceId: string, user: AuthUser) {
     const now = this.clock.now()
     const token = formatSessionToken(dataSourceId, this.createToken())
     const expiresAt = new Date(now.getTime() + SESSION_TTL_MS).toISOString()
@@ -87,4 +101,9 @@ export class AuthService {
 
     return { token, expiresAt, user }
   }
+}
+
+/** PostgreSQL 唯一约束冲突错误码 */
+function isUniqueViolation(error: unknown): boolean {
+  return error instanceof Error && 'code' in error && error.code === '23505'
 }

@@ -2,6 +2,7 @@ import type { ApiResponse } from '@platform/types'
 import { AxiosError, AxiosHeaders } from 'axios'
 import type { AxiosAdapter, AxiosResponse, InternalAxiosRequestConfig, ResponseType } from 'axios'
 
+import { createAppRequest } from '../app-request'
 import { ApiError, createRequest, planRequest, readEnvelope, resolveUrl, toApiError, unwrapResponse } from '../request'
 
 function createConfig(responseType?: ResponseType): InternalAxiosRequestConfig {
@@ -219,4 +220,41 @@ test('HTTP 层失败同样经拦截器归一成 ApiError', async () => {
   const request = createRequest({ adapter })
 
   await expect(request.createGet('/api/auth/me')()).rejects.toMatchObject({ status: 401, message: '请先登录' })
+})
+
+test('createAppRequest 自动附加登录态 Authorization 头，未登录时不附加', async () => {
+  const authorizations: (string | undefined)[] = []
+  const adapter: AxiosAdapter = async config => {
+    authorizations.push(config.headers.get('Authorization') as string | undefined)
+    return { data: { code: 0, message: 'ok', data: null }, status: 200, statusText: 'OK', headers: {}, config }
+  }
+
+  const signedIn = createAppRequest({ adapter, getToken: () => 'token-1' })
+  await signedIn.createGet('/auth/me')()
+
+  const anonymous = createAppRequest({ adapter, getToken: () => undefined })
+  await anonymous.createGet('/hello')()
+
+  expect(authorizations).toEqual(['Bearer token-1', undefined])
+})
+
+test('createAppRequest 在 401 时回调 onUnauthorized，非 401 不回调', async () => {
+  const seen: unknown[] = []
+  const createAdapter =
+    (code: number): AxiosAdapter =>
+    async config => ({
+      data: { code, message: code === 401 ? '请先登录' : '该邮箱已注册', data: null },
+      status: code,
+      statusText: 'OK',
+      headers: {},
+      config,
+    })
+
+  const unauthorized = createAppRequest({ adapter: createAdapter(401), onUnauthorized: error => seen.push(error) })
+  await expect(unauthorized.createGet('/auth/me')()).rejects.toMatchObject({ status: 401 })
+
+  const conflict = createAppRequest({ adapter: createAdapter(409), onUnauthorized: error => seen.push(error) })
+  await expect(conflict.createPost('/auth/register')()).rejects.toMatchObject({ status: 409 })
+
+  expect(seen).toHaveLength(1)
 })

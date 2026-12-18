@@ -1,6 +1,6 @@
 import { Injectable } from '@platform/hono'
 import { and, eq, gt } from 'drizzle-orm'
-import type { Db } from 'server/db'
+import type { DbExecutor } from 'server/db'
 
 import { sessions, users } from './auth.schema'
 
@@ -35,17 +35,17 @@ const userColumns = {
 /** 唯一接触 Drizzle 查询的地方，service 只看得到记录结构；Db 由调用方按请求显式传入 */
 @Injectable()
 export class AuthRepository {
-  async findUserById(db: Db, id: number): Promise<UserRecord | undefined> {
+  async findUserById(db: DbExecutor, id: number): Promise<UserRecord | undefined> {
     const [row] = await db.select(userColumns).from(users).where(eq(users.id, id))
     return row
   }
 
-  async findUserByEmail(db: Db, email: string): Promise<UserRecord | undefined> {
+  async findUserByEmail(db: DbExecutor, email: string): Promise<UserRecord | undefined> {
     const [row] = await db.select(userColumns).from(users).where(eq(users.email, email))
     return row
   }
 
-  async createUser(db: Db, input: CreateUserInput): Promise<UserRecord> {
+  async createUser(db: DbExecutor, input: CreateUserInput): Promise<UserRecord> {
     const [row] = await db.insert(users).values(input).returning(userColumns)
 
     if (!row) {
@@ -54,12 +54,12 @@ export class AuthRepository {
     return row
   }
 
-  async createSession(db: Db, session: SessionRecord): Promise<void> {
+  async createSession(db: DbExecutor, session: SessionRecord): Promise<void> {
     await db.insert(sessions).values(session)
   }
 
   /** 只返回 token 匹配且未过期的会话 */
-  async findValidSession(db: Db, token: string, now: string): Promise<SessionRecord | undefined> {
+  async findValidSession(db: DbExecutor, token: string, now: string): Promise<SessionRecord | undefined> {
     const [row] = await db
       .select({
         token: sessions.token,
@@ -73,7 +73,7 @@ export class AuthRepository {
     return row
   }
 
-  async deleteSession(db: Db, token: string): Promise<void> {
+  async deleteSession(db: DbExecutor, token: string): Promise<void> {
     await db.delete(sessions).where(eq(sessions.token, token))
   }
 }

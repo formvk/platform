@@ -690,6 +690,9 @@ importers:
       '@proj-airi/drizzle-orm-browser-migrator':
         specifier: 'catalog:'
         version: 0.1.6(drizzle-orm@0.45.4(@electric-sql/pglite@0.6.3))
+      axios:
+        specifier: 'catalog:'
+        version: 1.22.0(debug@4.4.3)
       drizzle-orm:
         specifier: 'catalog:'
         version: 0.45.4(@electric-sql/pglite@0.6.3)
@@ -703,9 +706,6 @@ importers:
       '@proj-airi/unplugin-drizzle-orm-migrations':
         specifier: 'catalog:'
         version: 0.1.6(@voidzero-dev/vite-plus-core@8.4.0(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.16)(typescript@6.0.3))(magicast@0.5.5)
-      axios:
-        specifier: 'catalog:'
-        version: 1.22.0(debug@4.4.3)
       drizzle-kit:
         specifier: 'catalog:'
         version: 0.31.11

@@ -40,3 +40,56 @@ export function resolveRouterBase(appBase: string, aggregateBase: string, pathna
 function withTrailingSlash(path: string): string {
   return `${path.replace(/\/+$/, '')}/`
 }
+
+/**
+ * 去掉路由 basename，得到 router 内部路径（以 / 开头）。
+ * 例如 stripRouterBase('/platform/pc/settings', '/platform/pc/') → '/settings'
+ */
+export function stripRouterBase(pathname: string, base: string): string {
+  const normalizedBase = withTrailingSlash(base)
+
+  if (pathname.startsWith(normalizedBase)) {
+    return `/${pathname.slice(normalizedBase.length)}`
+  }
+
+  if (pathname === normalizedBase.replace(/\/+$/, '')) {
+    return '/'
+  }
+
+  return pathname.startsWith('/') ? pathname : `/${pathname}`
+}
+
+const AUTH_REDIRECT_PATHS = new Set(['/login', '/register'])
+
+/**
+ * 校验登录后的回跳路径：只允许站内绝对路径，
+ * 拒绝协议相对地址（//evil.com）、反斜杠以及登录 / 注册页自身，避免开放重定向和跳转死循环。
+ */
+export function resolveRedirectPath(raw: string | null | undefined, fallback = '/'): string {
+  if (!raw) {
+    return fallback
+  }
+
+  const value = raw.trim()
+
+  if (!value.startsWith('/') || value.startsWith('//') || value.includes('\\')) {
+    return fallback
+  }
+
+  const pathname = value.split(/[?#]/)[0] ?? ''
+
+  if (AUTH_REDIRECT_PATHS.has(pathname)) {
+    return fallback
+  }
+
+  return value
+}
+
+/** 给站内路径附加 redirect 查询参数，根路径或空值不附加 */
+export function withRedirect(path: string, redirect: string): string {
+  if (!redirect || redirect === '/') {
+    return path
+  }
+
+  return `${path}?redirect=${encodeURIComponent(redirect)}`
+}
