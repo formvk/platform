@@ -55,6 +55,11 @@ export interface RequestInstance extends AxiosInstance {
     urlTemplate: string,
     options?: AxiosRequestConfig
   ): (data?: P, config?: AxiosRequestConfig) => Promise<T>
+  /** PATCH：与 createPost 一致 */
+  createPatch<T = unknown, P = unknown>(
+    urlTemplate: string,
+    options?: AxiosRequestConfig
+  ): (data?: P, config?: AxiosRequestConfig) => Promise<T>
   /** DELETE：与 createGet 一致 */
   createDelete<T = unknown, P = Record<string, unknown>>(
     urlTemplate: string,
@@ -102,6 +107,14 @@ export function createRequest(options: CreateRequestOptions = {}): RequestInstan
     }
   }
 
+  function createPatch<T = unknown, P = unknown>(urlTemplate: string, options?: AxiosRequestConfig) {
+    return async (data?: P, config?: AxiosRequestConfig) => {
+      const { url, data: payload } = planRequest('post', urlTemplate, data)
+      const response = await instance.patch<T>(url, payload, { ...options, ...config })
+      return response.data
+    }
+  }
+
   function createDelete<T = unknown, P = Record<string, unknown>>(urlTemplate: string, options?: AxiosRequestConfig) {
     return async (params?: P, config?: AxiosRequestConfig) => {
       const { url, params: query } = planRequest('delete', urlTemplate, params)
@@ -110,7 +123,7 @@ export function createRequest(options: CreateRequestOptions = {}): RequestInstan
     }
   }
 
-  return Object.assign(instance, { createGet, createPost, createPut, createDelete })
+  return Object.assign(instance, { createGet, createPost, createPut, createPatch, createDelete })
 }
 
 /**

@@ -1,4 +1,5 @@
 import { autorun } from '@formvk/reactive'
+import { UserRole } from '@platform/types'
 import { AxiosError } from 'axios'
 import type { AxiosAdapter, AxiosResponse } from 'axios'
 
@@ -25,7 +26,15 @@ test('@computed 依赖 observable 计算派生状态', () => {
   const values: boolean[] = []
 
   model.token = 'token'
-  model.user = { id: 1, email: 'demo@example.com' }
+  model.user = {
+    id: 1,
+    email: 'demo@example.com',
+    username: 'demo',
+    avatar: '',
+    role: UserRole.User,
+    canCreateTeamWorkspace: false,
+    personalWorkspaceId: 'ws_personal',
+  }
 
   const dispose = autorun(() => {
     values.push(model.signedIn)

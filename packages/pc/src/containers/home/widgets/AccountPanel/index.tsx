@@ -1,6 +1,6 @@
 import { useObserver } from '@formvk/reactive-react'
 import { useAuth } from '@platform/core'
-import { Button, Card, Space, Typography } from 'antd'
+import { Avatar, Button, Card, Space, Typography } from 'antd'
 import { useState } from 'react'
 
 import './style.less'
@@ -12,6 +12,7 @@ const prefixCls = 'vk-home-account'
 export interface AccountPanelProps {
   onLogin?: () => void
   onRegister?: () => void
+  onProfile?: () => void
 }
 
 /** 账号卡片：订阅登录态模型并给出登录 / 退出入口 */
@@ -35,12 +36,22 @@ export function AccountPanel(props: AccountPanelProps) {
 
       {!auth.loading && auth.user ? (
         <Space direction="vertical" size={8}>
-          <Text>
-            已登录：<Text strong>{auth.user.email}</Text>
-          </Text>
-          <Button loading={loggingOut} onClick={handleLogout}>
-            退出登录
-          </Button>
+          <Space>
+            <Avatar src={auth.user.avatar || undefined}>{auth.user.username.slice(0, 1).toUpperCase()}</Avatar>
+            <div>
+              <Text strong>{auth.user.username}</Text>
+              <br />
+              <Text type="secondary">{auth.user.email}</Text>
+            </div>
+          </Space>
+          <Space>
+            <Button type="primary" onClick={props.onProfile}>
+              个人中心
+            </Button>
+            <Button loading={loggingOut} onClick={handleLogout}>
+              退出登录
+            </Button>
+          </Space>
         </Space>
       ) : null}
 

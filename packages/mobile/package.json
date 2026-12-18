@@ -23,6 +23,8 @@
     "@platform/components": "workspace:*",
     "@platform/core": "workspace:*",
     "@platform/hooks": "workspace:*",
+    "@platform/shared": "workspace:*",
+    "@platform/types": "workspace:*",
     "antd-mobile": "catalog:",
     "react": "catalog:"
   }

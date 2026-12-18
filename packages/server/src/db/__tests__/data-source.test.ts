@@ -1,10 +1,4 @@
-import {
-  closeDb,
-  DEFAULT_DATA_SOURCE_ID,
-  getDataSource,
-  isDataSourceRegistered,
-  setDataSourceInitializer,
-} from '../index'
+import { closeDb, getGlobalDb, GLOBAL_DATA_SOURCE_ID, getDataSource, setDataSourceInitializer } from '../index'
 
 test('closeDb 等待正在打开的数据源并阻止其写回缓存', async () => {
   process.env.PGLITE_DATA_DIR = 'memory://'
@@ -19,14 +13,14 @@ test('closeDb 等待正在打开的数据源并阻止其写回缓存', async () 
   })
 
   try {
-    const opening = getDataSource(DEFAULT_DATA_SOURCE_ID)
+    const opening = getGlobalDb()
     const closing = closeDb()
 
     releaseInitializer()
 
     await expect(opening).rejects.toThrow('数据源已关闭')
     await closing
-    expect(isDataSourceRegistered(DEFAULT_DATA_SOURCE_ID)).toBe(true)
+    await expect(getDataSource(GLOBAL_DATA_SOURCE_ID)).resolves.toBeDefined()
   } finally {
     setDataSourceInitializer(null)
     delete process.env.PGLITE_DATA_DIR

@@ -11,6 +11,8 @@ const TIMEOUT = 30_000
 export interface CreateAppRequestOptions extends Omit<CreateRequestOptions, 'baseURL'> {
   /** 读取当前登录态 token，存在时自动附加 Authorization 头 */
   getToken?: () => string | undefined
+  /** 读取当前工作空间 id，存在时自动附加 x-workspace-id 头 */
+  getWorkspaceId?: () => string | undefined
   /** 收到 401 响应时回调（如清理登录态并跳转登录页） */
   onUnauthorized?: (error: unknown) => void
 }
@@ -20,15 +22,21 @@ export interface CreateAppRequestOptions extends Omit<CreateRequestOptions, 'bas
  * 四端与配置后台共用这一份，避免两端拦截器逻辑漂移。
  */
 export function createAppRequest(options: CreateAppRequestOptions = {}): RequestInstance {
-  const { getToken, onUnauthorized, ...requestOptions } = options
+  const { getToken, getWorkspaceId, onUnauthorized, ...requestOptions } = options
   const request = createRequest({ baseURL: API_BASE, timeout: TIMEOUT, ...requestOptions })
 
-  if (getToken) {
+  if (getToken || getWorkspaceId) {
     request.interceptors.request.use(config => {
-      const token = getToken()
+      const token = getToken?.()
 
       if (token) {
         config.headers.set('Authorization', `Bearer ${token}`)
+      }
+
+      const workspaceId = getWorkspaceId?.()
+
+      if (workspaceId) {
+        config.headers.set('x-workspace-id', workspaceId)
       }
 
       return config

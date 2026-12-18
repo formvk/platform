@@ -10,12 +10,22 @@ import './style.less'
 const prefixCls = 'vkm-register-form'
 
 interface RegisterFormValues {
+  username: string
+  avatar?: string
   email: string
   password: string
   confirmPassword: string
 }
 
 const schema = createSchema<RegisterFormValues>({
+  username: f.Input({
+    title: '用户名',
+    required: true,
+    componentProps: { autoComplete: 'username', placeholder: '请输入用户名', maxLength: 30 },
+  }),
+  avatar: f.AvatarField({
+    title: '头像',
+  }),
   email: f.Input({
     title: '邮箱',
     required: true,
@@ -60,7 +70,12 @@ export function RegisterForm(props: RegisterFormProps) {
 
   const handleSubmit = async (values: RegisterFormValues) => {
     try {
-      await auth.register({ email: values.email, password: values.password })
+      await auth.register({
+        username: values.username,
+        email: values.email,
+        password: values.password,
+        avatar: values.avatar ?? '',
+      })
       props.onSuccess?.()
     } catch (reason) {
       Toast.show({

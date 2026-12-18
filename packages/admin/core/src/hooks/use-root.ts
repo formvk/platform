@@ -3,12 +3,12 @@ import { useEffect, useMemo } from 'react'
 
 import { RootModel } from '../models/root'
 
-/** 应用入口创建唯一一份根模型，并触发全局模型的首次加载 */
+/** 应用入口创建唯一一份根模型，并恢复登录态 */
 export function useRootCreator(): RootModel {
   const root = useMemo(() => new RootModel(), [])
 
   useEffect(() => {
-    void root.summary.load()
+    void root.auth.restore()
   }, [root])
 
   return root

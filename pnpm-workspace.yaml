@@ -17,6 +17,7 @@ catalog:
   '@vitest/coverage-v8': ^5.1.2
   '@formvk/antd': 1.1.0-beta.7
   '@formvk/antd-mobile': 0.2.0-beta.1
+  '@formvk/models': 1.2.0-beta.19
   '@formvk/reactive': 1.2.0-beta.19
   '@formvk/reactive-react': 1.2.0-beta.19
   '@formvk/react': 1.2.0-beta.19
@@ -28,7 +29,6 @@ catalog:
   '@electric-sql/pglite': ^0.6.3
   '@module-federation/vite': ^1.26.0
   '@proj-airi/drizzle-orm-browser-migrator': ^0.1.6
-  '@proj-airi/unplugin-drizzle-orm-migrations': ^0.1.6
   drizzle-kit: ^0.31.11
   drizzle-orm: ^0.45.4
   less: ^4.9.1

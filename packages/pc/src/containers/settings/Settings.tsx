@@ -1,6 +1,6 @@
 import { Button, Typography } from 'antd'
 
-import { SettingList } from './widgets'
+import { SettingList, WorkspaceManager } from './widgets'
 
 import './style.less'
 
@@ -22,6 +22,8 @@ export default function Settings(props: SettingsProps) {
         </Title>
         <Paragraph type="secondary">路由 /settings，页面位于 @platform/pc 的 containers/settings。</Paragraph>
       </header>
+
+      <WorkspaceManager />
 
       <SettingList />
 

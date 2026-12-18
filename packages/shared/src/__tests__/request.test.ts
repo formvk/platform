@@ -145,11 +145,11 @@ test('toApiError 保留没有信封的 AxiosError，普通 Error 包装成协议
   expect(toApiError('oops')).toBe('oops')
 })
 
-test('createRequest 返回带四个 createXxx 方法的 axios 实例', () => {
+test('createRequest 返回带 createXxx 方法的 axios 实例', () => {
   const request = createRequest({ baseURL: 'http://127.0.0.1:1' })
 
   expect(request.defaults.baseURL).toBe('http://127.0.0.1:1')
-  for (const method of ['createGet', 'createPost', 'createPut', 'createDelete'] as const) {
+  for (const method of ['createGet', 'createPost', 'createPut', 'createPatch', 'createDelete'] as const) {
     expect(typeof request[method]).toBe('function')
   }
 })
@@ -180,17 +180,20 @@ test('createGet / createDelete 把占位符填进路径，剩余字段作为 que
   expect(captured[1]).toMatchObject({ method: 'delete', url: '/api/user/2', params: { force: true } })
 })
 
-test('createPost / createPut 从 data 取占位符，其余字段仍是请求体', async () => {
+test('createPost / createPut / createPatch 从 data 取占位符，其余字段仍是请求体', async () => {
   const { adapter, captured } = createTransportAdapter(() => ({ code: 0, message: 'ok', data: null }))
   const request = createRequest({ adapter })
 
   await request.createPost('/api/user/:id')({ id: 3, name: 'jack' })
   await request.createPut('/api/user/:id')({ id: 4, name: 'rose' })
+  await request.createPatch('/api/user/:id')({ id: 5, name: 'lucy' })
 
   expect(captured[0]).toMatchObject({ method: 'post', url: '/api/user/3' })
   expect(JSON.parse(captured[0]?.data as string)).toEqual({ name: 'jack' })
   expect(captured[1]).toMatchObject({ method: 'put', url: '/api/user/4' })
   expect(JSON.parse(captured[1]?.data as string)).toEqual({ name: 'rose' })
+  expect(captured[2]).toMatchObject({ method: 'patch', url: '/api/user/5' })
+  expect(JSON.parse(captured[2]?.data as string)).toEqual({ name: 'lucy' })
 })
 
 test('createXxx 走的是真实拦截器，业务错误会变成 ApiError', async () => {
@@ -222,20 +225,23 @@ test('HTTP 层失败同样经拦截器归一成 ApiError', async () => {
   await expect(request.createGet('/api/auth/me')()).rejects.toMatchObject({ status: 401, message: '请先登录' })
 })
 
-test('createAppRequest 自动附加登录态 Authorization 头，未登录时不附加', async () => {
+test('createAppRequest 自动附加登录态 Authorization 头与工作空间头，未登录 / 未选空间时不附加', async () => {
   const authorizations: (string | undefined)[] = []
+  const workspaces: (string | undefined)[] = []
   const adapter: AxiosAdapter = async config => {
     authorizations.push(config.headers.get('Authorization') as string | undefined)
+    workspaces.push(config.headers.get('x-workspace-id') as string | undefined)
     return { data: { code: 0, message: 'ok', data: null }, status: 200, statusText: 'OK', headers: {}, config }
   }
 
-  const signedIn = createAppRequest({ adapter, getToken: () => 'token-1' })
+  const signedIn = createAppRequest({ adapter, getToken: () => 'token-1', getWorkspaceId: () => 'ws_1' })
   await signedIn.createGet('/auth/me')()
 
-  const anonymous = createAppRequest({ adapter, getToken: () => undefined })
+  const anonymous = createAppRequest({ adapter, getToken: () => undefined, getWorkspaceId: () => undefined })
   await anonymous.createGet('/hello')()
 
   expect(authorizations).toEqual(['Bearer token-1', undefined])
+  expect(workspaces).toEqual(['ws_1', undefined])
 })
 
 test('createAppRequest 在 401 时回调 onUnauthorized，非 401 不回调', async () => {

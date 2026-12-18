@@ -3,7 +3,7 @@ import { Container, createRoot, errorHandler, notFoundHandler } from '@platform/
 import { Hono } from 'hono'
 
 import { AppModule } from './app.module'
-import { createDataSourceMiddleware } from './middleware/data-source'
+import { createSessionMiddleware } from './middleware/session'
 import { AuthService } from './modules/auth/auth.service'
 import type { AppEnv } from './shared/context'
 
@@ -18,12 +18,13 @@ export function createServerApp(container: Container = new Container(), rootModu
 
   app.onError(errorHandler)
   app.notFound(notFoundHandler)
-  // 请求级数据源解析必须挂在 root.mount 之前，保证所有挂载路由都先拿到 context.db；
-  // 非默认数据源通过 AuthService 校验会话，容器在 root.mount 完成 values 注入后才会被请求期解析
-  const dataSourceMiddleware = createDataSourceMiddleware({
-    verifySession: (db, token) => container.resolveClass(AuthService).getCurrentUser(db, token),
-  })
-  app.use('/api/*', dataSourceMiddleware)
+  // 全局会话中间件必须挂在 root.mount 之前：打开全局库并写入 context.globalDb / context.user
+  app.use(
+    '/api/*',
+    createSessionMiddleware({
+      verifySession: (db, token) => container.resolveClass(AuthService).getCurrentUser(db, token),
+    })
+  )
 
   const root = createRoot(app, '/api')
   root.mount(rootModule, container)

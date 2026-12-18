@@ -66,6 +66,20 @@ const AUTH_REDIRECT_PATHS = new Set(['/login', '/register'])
  * 拒绝协议相对地址（//evil.com）、反斜杠以及登录 / 注册页自身，避免开放重定向和跳转死循环。
  */
 export function resolveRedirectPath(raw: string | null | undefined, fallback = '/'): string {
+  return resolveInternalPath(raw, AUTH_REDIRECT_PATHS, fallback)
+}
+
+const SHARED_BLOCKED_PATHS = new Set(['/login', '/register', '/shared'])
+
+/**
+ * 校验 /shared 分享链接的 path 参数：仅允许站内路径，
+ * 拒绝登录、注册、/shared 自身与外部地址，避免开放重定向和跳转死循环。
+ */
+export function resolveSharedPath(raw: string | null | undefined, fallback = '/'): string {
+  return resolveInternalPath(raw, SHARED_BLOCKED_PATHS, fallback)
+}
+
+function resolveInternalPath(raw: string | null | undefined, blockedPaths: Set<string>, fallback: string): string {
   if (!raw) {
     return fallback
   }
@@ -78,7 +92,7 @@ export function resolveRedirectPath(raw: string | null | undefined, fallback = '
 
   const pathname = value.split(/[?#]/)[0] ?? ''
 
-  if (AUTH_REDIRECT_PATHS.has(pathname)) {
+  if (blockedPaths.has(pathname)) {
     return fallback
   }
 

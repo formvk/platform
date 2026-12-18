@@ -12,7 +12,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "db:generate": "drizzle-kit generate"
+    "db:generate": "drizzle-kit generate --config=drizzle.global.config.ts && drizzle-kit generate --config=drizzle.workspace.config.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "catalog:",
@@ -25,7 +25,6 @@
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@proj-airi/unplugin-drizzle-orm-migrations": "catalog:",
     "drizzle-kit": "catalog:"
   }
 }

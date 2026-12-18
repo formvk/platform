@@ -3,7 +3,7 @@ import type { AdminSummary } from '@platform/types'
 
 import { summaryService } from '../services'
 
-/** 配置后台概览的业务模型，数据、加载态与错误都在模型里统一维护 */
+/** 配置后台全局概览的业务模型，数据、加载态与错误都在模型里统一维护 */
 export class SummaryModel {
   @observable accessor data: AdminSummary | undefined
 

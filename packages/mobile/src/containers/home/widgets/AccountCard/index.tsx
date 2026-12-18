@@ -10,6 +10,7 @@ const prefixCls = 'vkm-home-account'
 export interface AccountCardProps {
   onLogin?: () => void
   onRegister?: () => void
+  onProfile?: () => void
 }
 
 /** 账号卡片：订阅登录态模型并给出登录 / 退出入口 */
@@ -33,8 +34,11 @@ export function AccountCard(props: AccountCardProps) {
 
       {!auth.loading && auth.user ? (
         <>
-          <div className={`${prefixCls}__message`}>{auth.user.email}</div>
-          <div className={`${prefixCls}__tip`}>已登录</div>
+          <div className={`${prefixCls}__message`}>{auth.user.username}</div>
+          <div className={`${prefixCls}__tip`}>{auth.user.email} · 已登录</div>
+          <Button className={`${prefixCls}__action`} block color="primary" onClick={props.onProfile}>
+            个人中心
+          </Button>
           <Button className={`${prefixCls}__action`} block loading={loggingOut} onClick={handleLogout}>
             退出登录
           </Button>

@@ -32,7 +32,7 @@ export default {
       rules: { 'selector-class-pattern': classRule('va') },
     },
     {
-      files: ['packages/admin/mobile/**/*.less'],
+      files: ['apps/admin-mobile/**/*.less', 'packages/admin/mobile/**/*.less'],
       rules: { 'selector-class-pattern': classRule('vam') },
     },
   ],

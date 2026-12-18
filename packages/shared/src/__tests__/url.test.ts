@@ -1,4 +1,12 @@
-import { buildQuery, joinURL, resolveRedirectPath, resolveRouterBase, stripRouterBase, withRedirect } from '../index'
+import {
+  buildQuery,
+  joinURL,
+  resolveRedirectPath,
+  resolveRouterBase,
+  resolveSharedPath,
+  stripRouterBase,
+  withRedirect,
+} from '../index'
 
 test('joinURL 拼接 base 与 path', () => {
   expect(joinURL('/api', 'hello')).toBe('/api/hello')
@@ -53,6 +61,17 @@ test('resolveRedirectPath 只允许站内路径，并拒绝登录 / 注册页与
   expect(resolveRedirectPath('/\\evil.com')).toBe('/')
   expect(resolveRedirectPath('/login?redirect=/settings')).toBe('/')
   expect(resolveRedirectPath('/register')).toBe('/')
+})
+
+test('resolveSharedPath 只允许站内路径，并拒绝登录 / 注册 / shared 页与外部地址', () => {
+  expect(resolveSharedPath('/settings?tab=1')).toBe('/settings?tab=1')
+  expect(resolveSharedPath(undefined)).toBe('/')
+  expect(resolveSharedPath('https://evil.com')).toBe('/')
+  expect(resolveSharedPath('//evil.com')).toBe('/')
+  expect(resolveSharedPath('/\\evil.com')).toBe('/')
+  expect(resolveSharedPath('/login')).toBe('/')
+  expect(resolveSharedPath('/register')).toBe('/')
+  expect(resolveSharedPath('/shared?workspaceId=ws_1')).toBe('/')
 })
 
 test('withRedirect 附加 redirect 参数，根路径不附加', () => {

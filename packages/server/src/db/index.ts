@@ -2,22 +2,24 @@ import { PGlite } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/pglite'
 import type { PgliteDatabase } from 'drizzle-orm/pglite'
 
-import { DEFAULT_DATA_SOURCE_ID, resolveDataDir } from '../lib/env'
+import { GLOBAL_DATA_SOURCE_ID, resolveDataDir } from '../lib/env'
 import * as schema from './schema'
 
-export { DEFAULT_DATA_SOURCE_ID }
+export { GLOBAL_DATA_SOURCE_ID }
 
 /**
  * 两端共用的 Drizzle 实例类型。
- * Node 与浏览器只有 PGlite 的 dataDir 不同，schema 与查询代码完全一致。
+ * 全局库与工作空间库使用同一套查询代码，只是打开的 PGlite dataDir 与迁移集合不同。
  */
 export type Db = PgliteDatabase<typeof schema> & { $client: PGlite }
 
 /** 仓储可用的执行器：普通 Db 或 db.transaction 回调里的事务对象 */
 export type DbExecutor = Pick<Db, 'select' | 'insert' | 'update' | 'delete'>
 
+export type DataSourceKind = 'global' | 'workspace'
+
 /** 新数据源首次打开时执行的初始化（Node / 浏览器各自注册自己的迁移实现） */
-export type DataSourceInitializer = (db: Db) => Promise<void> | void
+export type DataSourceInitializer = (db: Db, kind: DataSourceKind) => Promise<void> | void
 
 const DATA_SOURCE_ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/
 
@@ -39,8 +41,6 @@ export function createDb(dataDir?: string): Db {
 
 const dataSources = new Map<string, Db>()
 const opening = new Map<string, Promise<Db>>()
-/** 服务端允许按请求打开的数据源白名单：默认数据源始终允许，请求头不能凭空创建任意库 */
-const registeredDataSources = new Set<string>()
 let initializer: DataSourceInitializer | null = null
 /** closeDb 时递增，用于阻止正在打开的数据源在关闭后写回缓存 */
 let generation = 0
@@ -50,41 +50,44 @@ export function setDataSourceInitializer(next: DataSourceInitializer | null): vo
   initializer = next
 }
 
-/** 登记允许按请求懒打开的数据源（租户映射 / 部署配置）；默认数据源无需登记 */
-export function registerDataSource(dataSourceId: string): void {
-  assertValidDataSourceId(dataSourceId)
-  registeredDataSources.add(dataSourceId)
-}
-
-/** 数据源是否已登记（默认数据源始终视为已登记） */
-export function isDataSourceRegistered(dataSourceId: string): boolean {
-  return dataSourceId === DEFAULT_DATA_SOURCE_ID || registeredDataSources.has(dataSourceId)
-}
-
-/** 登记一个已就绪的数据源（测试或外部托管连接），同时加入允许打开的白名单；传 null 只移除登记，不关闭连接 */
+/** 登记一个已就绪的数据源（测试或外部托管连接）；传 null 只移除登记，不关闭连接 */
 export function setDataSource(dataSourceId: string, db: Db | null): void {
   assertValidDataSourceId(dataSourceId)
 
   if (db === null) {
     dataSources.delete(dataSourceId)
-    registeredDataSources.delete(dataSourceId)
     return
   }
 
   dataSources.set(dataSourceId, db)
-  registeredDataSources.add(dataSourceId)
+}
+
+/** 替换或清空全局库，仅供测试隔离使用 */
+export function setGlobalDb(db: Db | null): void {
+  setDataSource(GLOBAL_DATA_SOURCE_ID, db)
+}
+
+/** 替换或清空指定工作空间库，仅供测试隔离使用 */
+export function setWorkspaceDb(workspaceId: string, db: Db | null): void {
+  setDataSource(workspaceId, db)
+}
+
+/** 打开全局库（用户、会话与工作空间元信息） */
+export function getGlobalDb(): Promise<Db> {
+  return getDataSource(GLOBAL_DATA_SOURCE_ID)
+}
+
+/** 打开指定工作空间库；调用方必须先校验工作空间存在且当前用户有权限 */
+export function getWorkspaceDb(workspaceId: string): Promise<Db> {
+  return getDataSource(workspaceId)
 }
 
 /**
- * 按请求解析数据源：已登记的连接直接复用，未登记的按运行时 dataDir 懒创建并跑一次初始化/迁移。
- * 只允许打开已登记的数据源；并发请求同一个新数据源时共享同一个打开中的 Promise，避免重复打开同一个 PGlite 目录。
+ * 按标识解析数据源：已登记的连接直接复用，未登记的按运行时 dataDir 懒创建并跑一次对应迁移。
+ * 并发请求同一个新数据源时共享同一个打开中的 Promise，避免重复打开同一个 PGlite 目录。
  */
 export function getDataSource(dataSourceId: string): Promise<Db> {
   assertValidDataSourceId(dataSourceId)
-
-  if (!isDataSourceRegistered(dataSourceId)) {
-    throw new Error(`[db] 数据源未注册：${dataSourceId}`)
-  }
 
   const ready = dataSources.get(dataSourceId)
   if (ready) {
@@ -109,10 +112,11 @@ export function getDataSource(dataSourceId: string): Promise<Db> {
 
 async function openDataSource(dataSourceId: string, currentGeneration: number): Promise<Db> {
   const db = createDb(resolveDataDir(dataSourceId))
+  const kind: DataSourceKind = dataSourceId === GLOBAL_DATA_SOURCE_ID ? 'global' : 'workspace'
 
   try {
     if (initializer) {
-      await initializer(db)
+      await initializer(db, kind)
     }
   } catch (error) {
     await db.$client.close().catch(() => undefined)
@@ -128,11 +132,6 @@ async function openDataSource(dataSourceId: string, currentGeneration: number): 
   return db
 }
 
-/** 替换或清空默认数据源，仅供测试隔离使用 */
-export function setDb(db: Db | null): void {
-  setDataSource(DEFAULT_DATA_SOURCE_ID, db)
-}
-
 /** 关闭并清空全部数据源：Node 关闭 / dev 热重载时释放所有 PGlite 数据目录 */
 export async function closeDb(): Promise<void> {
   generation += 1
@@ -143,7 +142,6 @@ export async function closeDb(): Promise<void> {
 
   const dbs = [...dataSources.values()]
   dataSources.clear()
-  registeredDataSources.clear()
 
   await Promise.all(dbs.map(db => db.$client.close().catch(() => undefined)))
 }

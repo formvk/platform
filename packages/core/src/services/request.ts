@@ -1,10 +1,12 @@
 import {
   ApiError,
   clearAuthToken,
+  clearWorkspaceId,
   createAppRequest,
   createLazyAdapter,
   joinURL,
   readAuthToken,
+  readWorkspaceId,
   resolveRouterBase,
   stripRouterBase,
 } from '@platform/shared'
@@ -35,6 +37,7 @@ function handleUnauthorized(error: unknown): void {
 
   redirecting = true
   clearAuthToken()
+  clearWorkspaceId()
 
   const redirect = `${routerPathname}${window.location.search}${window.location.hash}`
   window.location.replace(`${joinURL(base, 'login')}?redirect=${encodeURIComponent(redirect)}`)
@@ -50,7 +53,11 @@ function isAuthEndpoint(error: unknown): boolean {
  * - VITE_LOCAL_SERVER=1：adapter 打到浏览器内的 Hono + PGlite
  * - 不设置：走同源 /platform/api
  */
-export const request = createAppRequest({ getToken: readAuthToken, onUnauthorized: handleUnauthorized })
+export const request = createAppRequest({
+  getToken: readAuthToken,
+  getWorkspaceId: readWorkspaceId,
+  onUnauthorized: handleUnauthorized,
+})
 
 // 保留字面量的 env 读取，未开启本地服务时相关代码在构建阶段会被 tree-shake
 if (import.meta.env.VITE_LOCAL_SERVER === '1') {

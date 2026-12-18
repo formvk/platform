@@ -8,6 +8,7 @@ export function HomePage() {
     <HomeContainer
       onEnter={() => navigate('/settings')}
       onLogin={() => navigate('/login')}
+      onProfile={() => navigate('/profile')}
       onRegister={() => navigate('/register')}
     />
   )

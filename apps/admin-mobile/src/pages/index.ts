@@ -1,2 +1,3 @@
-export * from './home'
-export * from './settings'
+export * from './global'
+export * from './login'
+export * from './users'

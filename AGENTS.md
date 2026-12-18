@@ -15,7 +15,7 @@ apps/
   server/    Hono 运行时壳（Vite SSR 启动入口，端口 3000，常驻 dev 热重载 + vp build 产物）
 packages/
   shared/         所有端公用的工具方法，无框架依赖
-  types/          所有端基础公用类型（仅类型，无运行时产物）
+  types/          所有端基础公用类型与数字枚举（除数字枚举外无其他运行时产物）
   hooks/          所有端公用的 React hooks
   components/     所有端公用的组件与 icons
   core/           应用模型、services 与 hooks
@@ -39,7 +39,9 @@ portal → 运行时通过模块联邦加载 apps/* 暴露的 ./App（不依赖 
 ```
 
 - Hono 应用与业务统一放 `packages/server`，按垂直切片组织在 `modules/<domain>/`，不得依赖 Nest 或 Node API；框架能力（装饰器、DI、模块图、路由挂载、信封与错误映射）统一放 `packages/hono`（`@platform/hono`），`packages/server` 只保留业务模块、装配与数据层；`apps/server` 只负责用 Vite 加载 `packages/server` 源码并以 `@hono/node-server` 启动；服务端可依赖 `@platform/types`，前后端包之间不得互相引用。
-- 页面与 UI 放 `packages/{pc,mobile,admin/pc,admin/mobile}`，数据与 hooks 放 `core` / `admin/core`，跨端通用能力下沉到 `shared` / `hooks` / `components`，跨端类型放 `types`。
+- 页面与 UI 放 `packages/{pc,mobile,admin/pc,admin/mobile}`，数据与 hooks 放 `core` / `admin/core`，跨端通用能力下沉到 `shared` / `hooks` / `components`，跨端类型与数字枚举放 `types`。
+- 业务枚举统一用数字枚举（`UserRole`、`WorkspaceType`、`WorkspaceRole`），定义在 `@platform/types`，数据库列存整数，前后端都用 enum 比较；Drizzle schema 只 `import type` 枚举（默认值写数字字面量），避免 drizzle-kit 运行时加载 `@platform/types` 失败。
+- 删除一律走标记删除：业务表（`users`、`sessions`、`workspaces`、`workspace_members`）带可空 `deleted_at`，仓储查询统一过滤 `isNull(deletedAt)`，删除方法只更新 `deleted_at` 不做物理删除；`workspace_members` 重新添加时通过 upsert 恢复原记录。
 
 ## 服务端包目录结构
 
@@ -47,15 +49,24 @@ portal → 运行时通过模块联邦加载 apps/* 暴露的 ./App（不依赖 
 
 ```
 src/
-  app.ts                  装配 Hono：错误处理 + 全局数据源/权限中间件 + createRoot 创建根路由并挂载模块，返回 { app, root }
+  app.ts                  装配 Hono：错误处理 + 全局会话中间件 + createRoot 创建根路由并挂载模块，返回 { app, root }
   index.ts                对外 barrel（apps/server 从这里取 createServerApp / closeDb 与类型）
   db/
-    index.ts              ⭐ 唯一 new PGlite / drizzle() 的地方；数据源注册中心按 dataSourceId 懒创建/复用 PGlite（只允许默认或 registerDataSource/setDataSource 登记过的数据源）并在首次打开跑迁移，closeDb() 释放全部，导出 Db
-    schema.ts             schema barrel（汇总各模块的 *.schema.ts）
-    migrations/           drizzle-kit 生成的 SQL（一套迁移，Node 与浏览器共用）
-  app.module.ts           根模块：注册全局值提供者（时钟、token 生成器）并引入各业务模块
+    index.ts              ⭐ 唯一 new PGlite / drizzle() 的地方；数据源注册中心维护全局库 global 与按 workspaceId 懒创建/复用工作空间库，首次打开按 kind 跑对应迁移，closeDb() 释放全部，导出 Db
+    global-schema.ts      全局库 schema：users / sessions / workspaces（空间元信息）
+    workspace-schema.ts   工作空间库 schema：workspace_members / app_stats 等空间内业务表
+    schema.ts             schema barrel（汇总全局库与工作空间库 schema）
+    migrations/global/    drizzle-kit 生成的全局库迁移（Node 与浏览器共用）
+    migrations/workspace/ drizzle-kit 生成的工作空间库迁移（含 app_stats 种子）
+  app.module.ts           根模块：注册全局值提供者（时钟、token 生成器、工作空间 id 生成器）并引入各业务模块
   middleware/
-    data-source.ts        请求级数据源解析与权限校验：登录/注册按 x-data-source-id 选已登记租户，其余请求从会话 token 绑定解析数据源并校验租户会话，写入 context.db / context.dataSourceId
+    session.ts            全局会话中间件：打开全局库、解析 Bearer token 并校验会话，写入 context.globalDb / context.user；登录注册入口忽略 token
+  modules/
+    auth/                 注册 / 登录 / me / logout；注册自动创建个人工作空间
+    workspaces/           按子模块拆分：workspace（列表/创建/改名/中间件）、members、admins、ownership
+    admin/                配置后台全局管理（admin/global/*，仅超级管理员）
+    stats/                当前工作空间统计（依赖 workspaceMiddleware）
+    health/               探针与健康检查
   shared/                 context.ts（AppEnv / AppContext，context.get 带类型）
   lib/                    clock.ts、password.ts、token.ts、env.ts 等与框架无关的运行时工具
   node/                   Node 专用实现（migrations.ts：drizzle-orm/pglite/migrator）
@@ -99,9 +110,9 @@ src/
 后端是低代码平台，业务域与库表后续会持续增加，因此按「薄基础设施 + 元数据层」组织，不要把复杂度堆到框架层：
 
 - **分层与装饰器各守边界**：`controller → service → repository → db` 的分层始终保留；`@platform/hono` 只负责 HTTP 绑定（路由、入参、中间件、信封）与进程级 DI / 模块图，不再扩张成请求作用域 / 拦截器。`@Module` 只做 `providers / controllers / values` 声明，不加新语义。
-- **DI 只服务进程级依赖**：`provide` / `resolve` 只用于时钟、token 生成器、配置与无状态单例；请求级数据（当前用户、租户、数据源、事务）一律走 `AppEnv` + 中间件 `context.set`，不要塞进容器。
+- **DI 只服务进程级依赖**：`provide` / `resolve` 只用于时钟、token 生成器、配置与无状态单例；请求级数据（当前用户、全局库、工作空间库与角色、事务）一律走 `AppEnv` + 中间件 `context.set`，不要塞进容器。
 - **动态数据域用 Hono 原生子应用**：表结构、外部数据源这类由运行期元数据驱动的域，写成 `createXxxRoutes(deps)` 返回 `Hono<AppEnv>`，在 `app.ts` 里用 `app.route('/api/xxx', ...)` 挂载（与 `root` 互不影响），依赖显式传参；不要为每张表生成 controller 或 repository。
-- **多数据源按请求解析，不放进容器**：`db/index.ts` 是数据源注册中心，`getDataSource(dataSourceId)` 按 `dataSourceId` 懒创建 / 复用 PGlite 连接（默认 `default`，其余数据源由 `resolveDataDir` 派生独立目录 / IndexedDB 名），新数据源首次打开时通过 `setDataSourceInitializer` 自动执行一次迁移；只允许默认数据源及 `registerDataSource(id)` / `setDataSource(id, db)` 登记过的数据源，请求头不能凭空创建任意租户库。`AppEnv` 里带 `dataSourceId` 与 `db`，`app.ts` 的全局 `createDataSourceMiddleware` 负责请求级解析与权限校验：`/api/auth/login`、`/api/auth/register` 等未登录入口可按 `x-data-source-id`（缺省 `default`、校验 `[a-zA-Z0-9_-]{1,64}`）选择已登记租户；其余请求若携带会话 token，则数据源以 token 中绑定的标识为准（token 格式 `<dataSourceId>.<random>`，`x-data-source-id` 与之冲突返回 401），无论默认还是租户数据源都会用 `AuthService.getCurrentUser(db, token)` 校验会话真实有效并写入 `context.user`；未携带 token 时只允许访问默认数据源，非默认数据源返回 401。控制器用 `context.get('db')` 显式传给 service 与 repository（仓储方法接收 `Db`，不再在构造期默认 `getDb()`）。`setDataSource(id, db)` 用于测试或外部托管连接，`closeDb()` 关闭全部已打开数据源。
+- **工作空间双库按请求解析，不放进容器**：全局库（id=`global`）保存 `users`、`sessions` 与 `workspaces` 元信息；每个工作空间有独立库（id=workspaceId），保存 `workspace_members` 与业务表。`db/index.ts` 通过 `getGlobalDb()` / `getWorkspaceDb(workspaceId)` 懒创建或复用 PGlite，新库首次打开时经 `setDataSourceInitializer` 按 kind（`global` / `workspace`）执行对应迁移；`setGlobalDb` / `setWorkspaceDb` 用于测试隔离，`closeDb()` 关闭全部。全局 `createSessionMiddleware` 校验 Bearer token（纯随机串，不再绑定数据源）并写入 `context.globalDb` / `context.user`；需要工作空间上下文的接口再挂 `workspaceMiddleware`：从请求头 `x-workspace-id` 或当前用户 `personalWorkspaceId` 解析工作空间，校验合法性（400）、存在（404）与成员身份（403）后写入 `context.db` / `context.workspaceId` / `context.workspaceRole` / `context.workspaceType`。个人工作空间每人唯一、仅本人可访问、可改名，不支持成员管理、管理员与所有权转让；团队工作空间由有权限用户创建多个，创建者为 owner，owner 唯一且可转让，owner/admin 可添加移除成员与任命取消管理员，成员可退出（owner 需先转让），空间不支持删除。工作空间 id 不放进 URL 路径，分享统一用 `/shared?workspaceId=<id>&path=<path>`。控制器用 `context.get('globalDb')` / `context.get('db')` 显式传给 service 与 repository（仓储方法接收 `Db`，不再在构造期默认取库）。
 - **浏览器内服务仅作本地演示**：`VITE_LOCAL_SERVER=1` 的 PGlite + Hono 用于本地与静态站演示，表规模与首次迁移耗时不适合生产；生产走 `apps/server`，两端只共享 `packages/server` 的分层与业务代码。
 
 ## 前端包目录结构
@@ -148,7 +159,8 @@ containers/
   - 顶层根模型 `core/src/models/root.ts`：全局只需一份的模型（如 `auth`）作为只读字段挂在根模型上，不再单独建 Provider；
   - `core/src/hooks/use-root.ts` 的 `useRootCreator()` 用 `useMemo` 创建根模型并在挂载时触发全局模型初始化，再用 `createContextHook<RootModel>('Root')` 导出 `RootProvider` 与 `useRoot`；
   - 各域 hook（如 `useAuth`）只是 `useRoot()` 取字段的封装；容器读到模型后用 `useObserver(() => ...)` 订阅渲染，页面不各自维护 loading / data；
-  - `RootProvider` 只在各 app 的 `App.tsx` 注入一次，配置后台对应 `AdminRootProvider`。
+  - `RootProvider` 只在各 app 的 `App.tsx` 注入一次；`RootModel` 在 PC / 移动端挂 `auth` 与 `workspace`，在配置后台挂 `auth`、`summary` 与 `users`。
+  - 表格数据统一使用 `@formvk/models` 的 `TableModel` 驱动：模型里创建 `TableModel`（`search` 回调调 service），PC 端用 `@formvk/antd` 的 `CrudTable` / `DataTable` 渲染表格，移动端读取同一 `TableModel` 的 `records` / `loading` 渲染 antd-mobile 列表卡片。
 - 接口请求统一走 services 层（`core` 与 `admin/core` 同构，`src/services/`）：
 
 ```
@@ -161,7 +173,7 @@ services/
 
 - 模型与 hook 只依赖 service，不直接调 axios / fetch；service 里写相对路径（如 `/auth/login`），baseURL 由 `request.ts` 统一设为 `/platform/api`。
 - `types/` 里能复用 `@platform/types` 的结构直接别名导出（如 `AuthSession`），只有请求参数与返回包装确实不同才新增类型。
-- `request.ts` 用 `@platform/shared` 的 `createRequest` 建实例并注入登录态头：`VITE_LOCAL_SERVER=1` 时把 adapter 换成浏览器内 Hono + PGlite（动态引入 `@platform/server/browser/client`，未开启时连同 PGlite 一起被 tree-shake），不设置走同源 `/platform/api`；service、模型与页面都不区分两种模式。
+- `request.ts` 用 `@platform/shared` 的 `createAppRequest` 建实例并注入登录态头与工作空间头 `x-workspace-id`（来自 `readWorkspaceId()`，存 `localStorage` 键 `platform.workspace.id`）；`VITE_LOCAL_SERVER=1` 时把 adapter 换成浏览器内 Hono + PGlite（动态引入 `@platform/server/browser/client`，未开启时连同 PGlite 一起被 tree-shake），不设置走同源 `/platform/api`；service、模型与页面都不区分两种模式。401 时清理登录态与当前工作空间并跳转登录页；登录 / 注册成功后默认把工作空间切到个人空间，退出登录清理工作空间。`RequestInstance` 提供 `createGet` / `createPost` / `createPut` / `createPatch` / `createDelete`。
 
 ### 接口约定（统一信封）
 
@@ -182,7 +194,7 @@ services/
 
 ## 技术栈与工具链
 
-React 19、React Router 8（`react-router`）、antd 6（PC 与配置后台）、antd-mobile 5（移动端）、axios（数据层请求）、Hono 4 + `@hono/node-server`、Drizzle ORM（`drizzle-orm/pglite`）、PGlite（浏览器 IndexedDB / Node 文件目录）、Less、Vite+（`vp` CLI）。
+React 19、React Router 8（`react-router`）、antd 6（PC 与配置后台）、antd-mobile 5（移动端）、`@formvk/models`（`TableModel`）、axios（数据层请求）、Hono 4 + `@hono/node-server`、Drizzle ORM（`drizzle-orm/pglite`）、PGlite（浏览器 IndexedDB / Node 文件目录）、Less、Vite+（`vp` CLI）。
 
 - 统一使用 `vp`：`vp dev` / `vp build` / `vp check` / `vp lint` / `vp fmt` / `vp test`。不要新增独立的 vite / vitest / eslint / prettier 配置文件。
 - 测试使用全局 API：根 `vite.config.ts` 已开启 `test.globals`，单测里直接写 `test` / `expect` / `beforeAll`，不要 `import` 它们；类型来自各包 `tsconfig.json` 的 `types` 数组里的 `vite-plus/test/globals`（新增含测试的包时记得补上），不要额外声明 vitest 依赖。
@@ -206,7 +218,7 @@ apps/server/
 
 - dev：`node scripts/dev.mjs` 用 `createServer({ server: { middlewareMode: true }, appType: 'custom' })`，每次变更先 `vite.moduleGraph.invalidateModule` 再 `ssrLoadModule('/src/main.ts')` 并调用新的 `start()`；`main.ts` 用 `VITE_SERVER_DEV` 抑制自执行。关停时 `server.close()` + `closeAllConnections()`，再 `closeDb()` 释放 PGlite 数据目录。
 - build：`vp build` 走 vite.config.ts 的 `build.ssr`，产物是 `dist/main.js`（ESM）。`@electric-sql/pglite` 必须留在 `rollupOptions.external`，它用 `import.meta.url` 定位 pglite.wasm / pglite.data，打进产物会在启动时报 ENOENT。
-- 迁移目录按 `import.meta.url` 两个候选解析：dev 命中 `src/db/migrations`，生产命中构建脚本复制出的 `dist/db/migrations`。
+- 迁移目录按 `import.meta.url` 两个候选解析：dev 命中 `src/db/migrations`，生产命中构建脚本复制出的 `dist/db/migrations`（含 `global/` 与 `workspace/` 子目录）。
 - 包内别名的唯一来源是根 `vite.aliases.ts`（与根 `tsconfig.json` 的 `paths` 一一对应）：`apps/server`、四个前端 app 都从这里取 `resolve.alias`；`portal` 例外，不能挂 `pc/*` / `mobile/*`，否则会拦截模块联邦的 `pc/App`、`m/App`。
 
 ## 包内导入别名
@@ -285,17 +297,20 @@ pnpm build           # 构建服务端、入口与四个前端
 
 - 路由统一用 `react-router` 8 的 data router：路由表集中放在 `apps/*/src/router/routes.tsx`，用 `createBrowserRouter` 声明并导出 `router`；`apps/*/src/App.tsx` 只负责 `RouterProvider` 与错误边界，不写路由细节。页面逻辑放各端 `apps/*/src/pages/<page>/index.tsx`（一个页面一个目录），由 `apps/*/src/pages/index.ts` 统一导出，`routes.tsx` 只导出 `router` 并从 `../pages` 引用页面组件，避免触发 `react/only-export-components` 警告。
 - 页面组件只负责路由跳转与参数读取（`useNavigate` / `useSearchParams` 等），具体 UI 与业务组合复用 `packages/{pc,mobile,admin/pc,admin/mobile}` 的 `containers`。
+- `apps/*` 负责从 URL / 路由获取上下文并传给 `containers`，再由容器传给模型或通过回调向外抛出；`packages/*` 内非必要不使用路由信息或跳转（全局 401 跳转这类必要逻辑除外），保持容器、模型与路由解耦。
 - basename 一律通过 `resolveRouterBase(import.meta.env.BASE_URL, 聚合前缀, window.location.pathname)` 计算，不要直接写死 `import.meta.env.BASE_URL`。
-- 当前 PC 与移动端四个页面：`/`（首页）、`/login`（登录）、`/register`（注册）、`/settings`（设置）；配置后台两端仍为 `/` 与 `/settings`。未命中的路径 `Navigate` 回 `/`。新增页面时在 `apps/<端>/src/pages` 下建目录并补齐 barrel，再在对应端的 `router/routes.tsx` 里注册。
+- 当前 PC 与移动端六个页面：`/`（首页，含工作空间切换）、`/login`（登录）、`/register`（注册，含用户名与头像）、`/profile`（个人中心，修改用户名、头像与密码）、`/settings`（设置，含工作空间管理）、`/shared`（分享链接入口，读取 `workspaceId` / `path`，未登录跳登录并在成功后回跳，校验可访问后切空间并跳转 `resolveSharedPath(path)`，无效时提示并回退个人空间）；配置后台两端为 `/login`（登录）、`/global`（全局概览）、`/global/users`（用户权限），`/`、`/settings` 与未命中路径都重定向 `/global`，仅超级管理员可访问 `/global*`。工作空间 id 不放进 URL 路径，统一由请求头 `x-workspace-id` 携带。新增页面时在 `apps/<端>/src/pages` 下建目录并补齐 barrel，再在对应端的 `router/routes.tsx` 里注册。
+- 配置后台 PC / 移动端布局组件统一放 `apps/admin{,-mobile}/src/layouts`：`GlobalLayout` 用于 `/global*` 全局管理（菜单、账号与退出都在布局内），`WorkspaceLayout` 用于工作空间级配置页面；页面只做登录守卫与内容组合，不再各自写侧边栏 / 菜单 / 顶栏。
 
 ### 登录注册
 
-- 只有 PC 与移动端提供登录注册页（页面逻辑在 `apps/{pc,mobile}/src/pages/{login,register}`，UI 容器在 `packages/{pc,mobile}/src/containers/{login,register}`），配置后台两端不接入。
-- PC / 移动端请求拦截器收到 401（登录、注册接口除外）会清理登录态并跳转 `/login?redirect=<当前路由路径>`；登录 / 注册页读取 `redirect`，成功后回跳原页面（`resolveRedirectPath` 只允许站内路径，登录 / 注册页自身与外部地址回落到 `/`）。
-- 接口：`POST /platform/api/auth/register`（201）、`POST /platform/api/auth/login`、`GET /platform/api/auth/me`、`POST /platform/api/auth/logout`；登录态用服务端 session token，token 格式为 `<dataSourceId>.<随机串>`（绑定签发时的数据源，兼容旧版无前缀 token 按 `default` 解析），前端通过 `Authorization: Bearer <token>` 回传，token 存 `localStorage`（键 `platform.auth.token`）。全局数据源中间件会校验 token 并写入 `context.user`，`@Use(authMiddleware)` 据此要求登录（`GET /auth/me` 与配置后台 `/admin/stats` 均已启用），控制器直接读取该用户。
+- PC / 移动端提供登录注册页（`apps/{pc,mobile}/src/pages/{login,register}`，UI 容器在 `packages/{pc,mobile}/src/containers/{login,register}`）；配置后台两端提供独立登录页 `/login`（共用同一套 `/auth/*` 接口与 token，不提供注册）。
+- PC / 移动端请求拦截器收到 401（登录、注册接口除外）会清理登录态与工作空间并跳转 `/login?redirect=<当前路由路径>`；配置后台 401 跳转 `/login?redirect=<当前路由路径>`。登录 / 注册页读取 `redirect`，成功后回跳原页面（`resolveRedirectPath` 只允许站内路径，登录 / 注册页自身与外部地址回落到 `/`，配置后台默认 `/global`）。
+- 接口：`POST /platform/api/auth/register`（201，入参含 `username`、`email`、`password`、可选 `avatar`）、`POST /platform/api/auth/login`、`GET /platform/api/auth/me`、`PATCH /platform/api/auth/profile`（修改用户名 / 头像）、`PATCH /platform/api/auth/password`（校验当前密码后修改密码）、`POST /platform/api/auth/logout`；首个注册用户自动为 `super_admin`，`SUPER_ADMIN_EMAIL` 指定邮箱注册时也提升为超管；其余用户为 `user` 且默认无创建团队空间权限。登录态用服务端 session token（纯随机 64 位 hex，不再绑定数据源），前端通过 `Authorization: Bearer <token>` 回传，token 存 `localStorage`（键 `platform.auth.token`）。全局会话中间件打开全局库并校验 token 写入 `context.globalDb` / `context.user`，`@Use(authMiddleware)` 要求登录；`superAdminMiddleware` 要求 `role === 'super_admin'`。头像由 `@platform/shared` 的 `readAvatarFile` 在客户端裁剪压缩为 256x256 JPEG data URL 后作为字符串存 `users.avatar`，也接受 http(s) / 站内路径。
 - 密码哈希用 Web Crypto 的 PBKDF2-SHA256（禁止 import `node:crypto`），存储格式为 `pbkdf2$<迭代次数>$<盐 hex>$<哈希 hex>`；session 表保存 token 与 7 天有效期，过期由 `GET /auth/me` 与登录态读取自然失效。
-- 业务错误统一抛 `AppError`（`INVALID_INPUT` / `UNAUTHORIZED` / `CONFLICT` / `NOT_FOUND`），由 `app.onError`（`@platform/hono` 的 `errorHandler`）映射为 400 / 401 / 409 / 404，响应体为 `fail(status, message)` 的 `{ code, message, data: null }`。
-- 前端登录态与接口封装在 `@platform/core` 的 `services/auth.ts`（`AuthService`）、`shared/auth.ts`（token 存储，实现在 `@platform/shared`）与 `hooks/use-auth.ts`，页面只拿 `onSuccess` / `onBack` / `onLogin` / `onRegister` 回调，不直接依赖路由；配置后台请求实例共用 `@platform/shared` 的 `createAppRequest`，同样自动携带登录态 token。
+- 业务错误统一抛 `AppError`（`INVALID_INPUT` / `UNAUTHORIZED` / `FORBIDDEN` / `NOT_FOUND` / `CONFLICT` / `TOO_MANY_REQUESTS`），由 `app.onError`（`@platform/hono` 的 `errorHandler`）映射为 400 / 401 / 403 / 404 / 409 / 429，响应体为 `fail(status, message)` 的 `{ code, message, data: null }`。
+- 工作空间接口：`GET /api/workspaces`（`{ workspaces }`）、`POST /api/workspaces`（建团队空间）、`PATCH /api/workspaces/current`（改名）、`GET/POST /api/workspaces/members`（`{ members }` / 添加成员）、`DELETE /api/workspaces/members/:userId`、`POST /api/workspaces/leave`、`POST /api/workspaces/admins`、`DELETE /api/workspaces/admins/:userId`、`PUT /api/workspaces/ownership`、`GET /api/stats`（当前工作空间统计）。配置后台全局接口：`GET /api/admin/global/stats`（`{ users, personalWorkspaces, teamWorkspaces }`）、`GET /api/admin/global/users`（`{ users }`）、`PATCH /api/admin/global/users/:id/permission`（开关 `canCreateTeamWorkspace`，超管始终允许）。
+- 前端登录态与接口封装在 `@platform/core` 的 `services/auth.ts`、`services/workspace.ts`、`shared/auth.ts`、`hooks/use-auth.ts`、`hooks/use-workspace.ts`；配置后台在 `@platform/admin-core` 的 `services/auth.ts`、`services/summary.ts`、`services/users.ts` 与对应模型/hooks。`packages/*` 下的容器与模型只通过 props / 回调与外部交互，不直接依赖路由。
 
 ### GitHub Pages
 
@@ -327,8 +342,8 @@ VITE_LOCAL_SERVER=1 pnpm dev:pc    # 不依赖后端即可注册登录、刷新�
 ```
 
 - adapter 只有两种模式：`VITE_LOCAL_SERVER=1` 走浏览器内 Hono，否则走同源 `/platform/api`。
-- Hono 应用跑在页面主线程（`packages/server/src/browser/client.ts` 里 `createServerApp` + `app.fetch`），数据库由 `db/index.ts` 的 `getDataSource()` 按运行时选 dataDir：浏览器是 `idb://pglite-database` 的 PGlite，Node 是 `PGLITE_DATA_DIR`（默认 `./pgdata`），schema、仓储与迁移完全共用。
-- 首次请求会通过 `setDataSourceInitializer()` + `getDataSource(DEFAULT_DATA_SOURCE_ID)` 建库并用 `@proj-airi/drizzle-orm-browser-migrator/pglite` 的 `migrate()` 跑迁移；迁移 SQL 由 `@proj-airi/unplugin-drizzle-orm-migrations` 在构建期内联成虚拟模块 `virtual:drizzle-migrations.sql`，因此四个 app 的 `vite.config.ts` 都要注册 `drizzleMigrationsPlugin()`；初始化失败时清空缓存的 app，下次请求重新建库。
+- Hono 应用跑在页面主线程（`packages/server/src/browser/client.ts` 里 `createServerApp` + `app.fetch`），数据库由 `db/index.ts` 的 `getGlobalDb()` / `getWorkspaceDb()` 按运行时选 dataDir：浏览器全局库是 `idb://pglite-database`、工作空间库是 `idb://pglite-database-<workspaceId>`；Node 全局库是 `${PGLITE_DATA_DIR || './pgdata'}-global`、工作空间库是 `${base}-<workspaceId>`（`PGLITE_DATA_DIR=memory://` 时每个数据源独立内存库），schema、仓储与迁移完全共用。
+- 首次请求会通过 `setDataSourceInitializer()` + `getGlobalDb()` / `getWorkspaceDb()` 建库并用 `@proj-airi/drizzle-orm-browser-migrator/pglite` 的 `migrate()` 按 kind 跑对应迁移；迁移 SQL 由 `browser/vite.mts` 的 `drizzleMigrationsPlugin()` 内联成虚拟模块 `virtual:drizzle-global-migrations.sql` 与 `virtual:drizzle-workspace-migrations.sql`（声明在 `browser/migrations.d.ts`，`client.ts` 用 `/// <reference path>` 让消费端 tsc 加载），四个 app 的 `vite.config.ts` 都已注册该插件；初始化失败时清空缓存的 app，下次请求重新建库。
 - 多标签用 Web Locks 选主：抢到 `platform-local-server` 锁的标签页独占 PGlite，其余标签页通过 BroadcastChannel 把请求转发给 leader 并等待响应；转发超时（leader 已关闭）时清掉选主结果重新竞争，因此不要绕过 `requestLocalServer` 直接 new PGlite。
 - PGlite 用 IndexedDB 持久化，不需要 COOP / COEP，因此本地 dev / preview 与 GitHub Pages 都无需额外响应头。
 - 适配器用动态 `import('@platform/server/browser/client')`，未开启时整条链路（含 PGlite 的 wasm 与 data）不会进产物；开启时产物里才会出现 `pglite*.wasm` 等资源。
@@ -337,11 +352,12 @@ VITE_LOCAL_SERVER=1 pnpm dev:pc    # 不依赖后端即可注册登录、刷新�
 
 ## 数据库与迁移
 
-- 只有一套迁移：`packages/server/src/db/migrations/`，由 drizzle-kit 按 `packages/server/drizzle.config.ts`（`dialect: 'postgresql'`、`driver: 'pglite'`）生成，Node 与浏览器执行同一组 SQL。
-- 改了 `modules/*/*.schema.ts` 后跑 `pnpm --filter @platform/server db:generate` 生成新迁移；迁移里的种子数据（如 `app_stats`）手工补在该文件的 `--> statement-breakpoint` 之后。
-- Node 侧在 `apps/server/src/main.ts` 里先 `migrateNodeDatabase()`（`node/migrations.ts`，用 `drizzle-orm/pglite/migrator` 读目录）再启动 Hono；该函数按 `import.meta.url` 找迁移目录（dev 是源码目录，生产是 `apps/server/scripts/copy-migrations.mjs` 复制出的 `dist/db/migrations`）。
-- 浏览器侧迁移走虚拟模块，不要在 `browser/` 里读文件系统；`client.ts` 顶部的 `/// <reference types="@proj-airi/unplugin-drizzle-orm-migrations/types" />` 保证消费端（apps / core）的 tsc 能识别该虚拟模块。
-- 数据目录：Node 为 `PGLITE_DATA_DIR` 或 cwd 下的 `pgdata`（已 gitignore），浏览器为 IndexedDB 库 `pglite-database`；换 schema 方言或清库时直接删目录 / 清 IndexedDB。
+- 有两套迁移：全局库 `packages/server/src/db/migrations/global/` 与工作空间库 `packages/server/src/db/migrations/workspace/`，分别由 `packages/server/drizzle.global.config.ts`、`drizzle.workspace.config.ts`（`dialect: 'postgresql'`、`driver: 'pglite'`）生成，Node 与浏览器按数据源 kind 执行对应迁移。
+- 改了全局库 schema（`db/global-schema.ts` 或 `modules/auth/auth.schema.ts`、`modules/workspaces/workspace/workspace.schema.ts`）或工作空间库 schema（`db/workspace-schema.ts` 或 `modules/workspaces/members/members.schema.ts`、`modules/stats/stats.schema.ts`）后跑 `pnpm --filter @platform/server db:generate` 依次生成两套迁移；迁移里的种子数据（如工作空间库的 `app_stats`）手工补在该文件的 `--> statement-breakpoint` 之后。
+- Node 侧在 `apps/server/src/main.ts` 里先 `migrateNodeDatabase()`（`node/migrations.ts`，用 `drizzle-orm/pglite/migrator` 读目录，按 kind 选择 `migrations/global` 或 `migrations/workspace`）再启动 Hono；该函数按 `import.meta.url` 找迁移根目录（dev 是源码目录，生产是 `apps/server/scripts/copy-migrations.mjs` 复制出的 `dist/db/migrations`）。
+- 浏览器侧迁移走虚拟模块，不要在 `browser/` 里读文件系统；`browser/migrations.d.ts` 声明两个虚拟模块，`client.ts` 顶部的 `/// <reference path="./migrations.d.ts" />` 保证消费端（apps / core）的 tsc 能识别。
+- 数据目录：Node 为 `PGLITE_DATA_DIR` 或 cwd 下的 `pgdata`（已 gitignore），全局库目录为 `pgdata-global`、工作空间库为 `pgdata-<workspaceId>`；浏览器全局库 IndexedDB 为 `pglite-database`、工作空间库为 `pglite-database-<workspaceId>`；换 schema 方言或清库时直接删目录 / 清 IndexedDB。
+- 当前迁移为全新初始版本（数字枚举列 + `deleted_at` 软删除列），不兼容旧字符串枚举 / 旧 `default` 数据；升级时需清空旧 `pgdata*` 与浏览器对应 IndexedDB 后重新注册。
 
 ## 编码约定
 
@@ -355,19 +371,20 @@ VITE_LOCAL_SERVER=1 pnpm dev:pc    # 不依赖后端即可注册登录、刷新�
 - 注释只在逻辑不自明时添加，使用中文。
 - `packages/server` 里不得引入 `node:` 模块（`node/` 子目录除外）；浏览器侧入口（`browser/`）同样不能引用 Node API，保证同一份 Hono 应用两端都能跑。
 - 业务状态统一用 `@formvk/reactive` 的装饰器建模：`@observable accessor` 声明可写状态（必须带 `accessor`，普通字段装饰器只包初始值，基础类型不会响应）、`@computed` 派生只读值、`@action` 包裹写操作；模型实例放在各端 `core/src/models`，React 侧用 `@formvk/reactive-react` 的 `useObserver` 订阅，页面不各自维护 loading / data。
+- 前端使用业务枚举时从 `@platform/types` 值导入（如 `UserRole.SuperAdmin`、`WorkspaceRole.Owner`），不要写字符串字面量或数字魔法值。
 
 ## CSS 类名前缀
 
-| 端             | 前缀   | 位置                              | 示例                |
-| -------------- | ------ | --------------------------------- | ------------------- |
-| PC             | `vk-`  | `apps/pc`、`packages/pc`          | `vk-home__header`   |
-| 移动端         | `vkm-` | `apps/mobile`、`packages/mobile`  | `vkm-home__body`    |
-| 配置后台 PC    | `va-`  | `apps/admin`、`packages/admin/pc` | `va-home__stats`    |
-| 配置后台移动端 | `vam-` | `packages/admin/mobile`           | `vam-home__actions` |
+| 端             | 前缀   | 位置                                         | 示例                |
+| -------------- | ------ | -------------------------------------------- | ------------------- |
+| PC             | `vk-`  | `apps/pc`、`packages/pc`                     | `vk-home__header`   |
+| 移动端         | `vkm-` | `apps/mobile`、`packages/mobile`             | `vkm-home__body`    |
+| 配置后台 PC    | `va-`  | `apps/admin`、`packages/admin/pc`            | `va-home__stats`    |
+| 配置后台移动端 | `vam-` | `apps/admin-mobile`、`packages/admin/mobile` | `vam-home__actions` |
 
 - 结构统一为 `前缀 + 块 + BEM 元素/修饰符`：`__` 表示元素、`--` 表示修饰符。
 - 类名必须与所在端前缀一致，不允许跨端复用类名或省略前缀。
-- Less 选择器统一写完整类名（如 `.vk-home__header`），不要用 `&__` 拼接，确保每个类名都能被 stylelint 校验。
+- Less 选择器按块嵌套，块只写一次，子元素与修饰符用 `&__xxx` / `&--xxx` 拼接（如 `.vk-home { &__header { ... } }`），不要把每个类名拆成单独一条规则。
 - 前缀与 BEM 结构由根 `stylelint.config.mjs` 的 `selector-class-pattern` 按目录强制，`pnpm lint:css`（已并入 `pnpm check`）会直接报错。
 
 ## types 包特例

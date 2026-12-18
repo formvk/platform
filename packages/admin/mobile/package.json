@@ -23,6 +23,7 @@
     "@platform/admin-core": "workspace:*",
     "@platform/components": "workspace:*",
     "@platform/hooks": "workspace:*",
+    "@platform/types": "workspace:*",
     "antd-mobile": "catalog:",
     "react": "catalog:"
   }

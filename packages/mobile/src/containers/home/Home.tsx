@@ -1,7 +1,7 @@
 import { IconArrowRight } from '@platform/components'
 import { NavBar } from 'antd-mobile'
 
-import { AccountCard, ServiceCard } from './widgets'
+import { AccountCard, ServiceCard, WorkspaceCard } from './widgets'
 
 import './style.less'
 
@@ -11,6 +11,7 @@ export interface HomeProps {
   onEnter?: () => void
   onLogin?: () => void
   onRegister?: () => void
+  onProfile?: () => void
 }
 
 /** 首页聚合容器：导航栏 + 两个卡片 widget + 下一步入口 */
@@ -21,7 +22,8 @@ export default function Home(props: HomeProps) {
 
       <div className={`${prefixCls}__body`}>
         <ServiceCard />
-        <AccountCard onLogin={props.onLogin} onRegister={props.onRegister} />
+        <WorkspaceCard />
+        <AccountCard onLogin={props.onLogin} onProfile={props.onProfile} onRegister={props.onRegister} />
 
         <div className={`${prefixCls}__link`} onClick={props.onEnter}>
           下一步

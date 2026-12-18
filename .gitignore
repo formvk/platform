@@ -7,7 +7,8 @@ coverage
 .vite
 .idea
 *.local
-pgdata
+# PGlite 本地数据目录：pgdata-global 与 pgdata-<workspaceId>
+pgdata*
 
 # Module Federation 生成的类型
 **/@mf-types

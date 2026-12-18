@@ -3,10 +3,11 @@ export interface Greeting {
   time: string
 }
 
+/** 配置后台全局概览统计 */
 export interface AdminSummary {
   users: number
-  forms: number
-  submissions: number
+  personalWorkspaces: number
+  teamWorkspaces: number
 }
 
 /**

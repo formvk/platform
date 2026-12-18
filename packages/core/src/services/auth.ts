@@ -1,5 +1,16 @@
 import { request } from './request'
-import type { CurrentUserResult, LoginParams, LoginResult, LogoutResult, RegisterParams, RegisterResult } from './types'
+import type {
+  CurrentUserResult,
+  LoginParams,
+  LoginResult,
+  LogoutResult,
+  PasswordParams,
+  PasswordResult,
+  ProfileParams,
+  ProfileResult,
+  RegisterParams,
+  RegisterResult,
+} from './types'
 
 /** 账号相关接口：用 createXxx 声明，直接返回信封里的业务数据 */
 export class AuthService {
@@ -11,6 +22,12 @@ export class AuthService {
 
   /** GET /auth/me */
   readonly me = request.createGet<CurrentUserResult>('/auth/me')
+
+  /** PATCH /auth/profile */
+  readonly updateProfile = request.createPatch<ProfileResult, ProfileParams>('/auth/profile')
+
+  /** PATCH /auth/password */
+  readonly updatePassword = request.createPatch<PasswordResult, PasswordParams>('/auth/password')
 
   /** POST /auth/logout */
   readonly logout = request.createPost<LogoutResult>('/auth/logout')

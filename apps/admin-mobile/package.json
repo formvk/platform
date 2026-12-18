@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@formvk/reactive-react": "catalog:",
     "@platform/admin-core": "workspace:*",
     "@platform/admin-mobile": "workspace:*",
     "@platform/components": "workspace:*",

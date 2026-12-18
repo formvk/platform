@@ -1,4 +1,5 @@
 import { AuthModel } from './auth'
+import { WorkspaceModel } from './workspace'
 
 /**
  * 全局根模型：跨页面共享、只需一份的模型都挂在它下面。
@@ -6,4 +7,6 @@ import { AuthModel } from './auth'
  */
 export class RootModel {
   readonly auth = new AuthModel()
+
+  readonly workspace = new WorkspaceModel()
 }

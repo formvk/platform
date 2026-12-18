@@ -1,4 +1,4 @@
-import { AccountPanel, Hero, ServiceStatus } from './widgets'
+import { AccountPanel, Hero, ServiceStatus, WorkspacePanel } from './widgets'
 
 import './style.less'
 
@@ -8,6 +8,7 @@ export interface HomeProps {
   onEnter?: () => void
   onLogin?: () => void
   onRegister?: () => void
+  onProfile?: () => void
 }
 
 /** 首页聚合容器：只负责布局与事件透传，具体内容由 widgets 承担 */
@@ -18,7 +19,8 @@ export default function Home(props: HomeProps) {
 
       <div className={`${prefixCls}__cards`}>
         <ServiceStatus onEnter={props.onEnter} />
-        <AccountPanel onLogin={props.onLogin} onRegister={props.onRegister} />
+        <WorkspacePanel />
+        <AccountPanel onLogin={props.onLogin} onProfile={props.onProfile} onRegister={props.onRegister} />
       </div>
     </main>
   )

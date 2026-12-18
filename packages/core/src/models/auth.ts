@@ -1,6 +1,13 @@
 import { action, computed, observable } from '@formvk/reactive'
-import { ApiError } from '@platform/shared'
-import type { AuthCredentials, AuthSession, AuthUser } from '@platform/types'
+import { ApiError, clearWorkspaceId, saveWorkspaceId } from '@platform/shared'
+import type {
+  AuthCredentials,
+  AuthSession,
+  AuthUser,
+  RegisterCredentials,
+  UpdatePasswordParams,
+  UpdateProfileParams,
+} from '@platform/types'
 
 import { authService } from '../services'
 import { clearAuthToken, readAuthToken, saveAuthToken } from '../shared/auth'
@@ -16,6 +23,9 @@ export class AuthModel {
 
   @observable accessor loading = false
 
+  /** 是否已完成首次登录态恢复（无 token 或已拉到用户都算完成） */
+  @observable accessor ready = false
+
   @computed get signedIn(): boolean {
     return Boolean(this.token && this.user)
   }
@@ -25,6 +35,7 @@ export class AuthModel {
     this.token = readAuthToken()
 
     if (!this.token || this.user || this.loading) {
+      this.ready = true
       return
     }
 
@@ -39,6 +50,7 @@ export class AuthModel {
       }
     } finally {
       this.loading = false
+      this.ready = true
     }
   }
 
@@ -46,8 +58,20 @@ export class AuthModel {
     return this.applySession(authService.login(credentials))
   }
 
-  @action async register(credentials: AuthCredentials): Promise<AuthUser> {
+  @action async register(credentials: RegisterCredentials): Promise<AuthUser> {
     return this.applySession(authService.register(credentials))
+  }
+
+  /** 修改用户名 / 头像，成功后同步更新根模型中的当前用户 */
+  @action async updateProfile(input: UpdateProfileParams): Promise<AuthUser> {
+    const user = await authService.updateProfile(input)
+    this.user = user
+    return user
+  }
+
+  /** 修改当前账号密码 */
+  @action async updatePassword(input: UpdatePasswordParams): Promise<void> {
+    await authService.updatePassword(input)
   }
 
   @action async logout(): Promise<void> {
@@ -63,7 +87,9 @@ export class AuthModel {
   @action reset(): void {
     this.token = undefined
     this.user = undefined
+    this.ready = true
     clearAuthToken()
+    clearWorkspaceId()
   }
 
   private async applySession(session: Promise<AuthSession>): Promise<AuthUser> {
@@ -73,7 +99,10 @@ export class AuthModel {
       const { token, user } = await session
       this.token = token
       this.user = user
+      this.ready = true
       saveAuthToken(token)
+      // 登录 / 注册后默认进入个人工作空间
+      saveWorkspaceId(user.personalWorkspaceId)
       return user
     } finally {
       this.loading = false
