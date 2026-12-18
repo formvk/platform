@@ -11,6 +11,7 @@ import {
   methodInputs,
   methodMiddlewares,
   methodRoutes,
+  routeConflictKey,
 } from './route-state'
 
 /** 路由是运行期拼出来的，Hono 的 variadic 泛型推不出具体路径，这里只保留最小必要签名 */
@@ -107,11 +108,11 @@ function mountModule<E extends Env>(app: Hono<E>, base: string, rootModule: Ctor
       }
 
       const fullPath = joinPath(base, prefix, path)
-      const routeKey = `${method} ${fullPath}`
+      const routeKey = routeConflictKey(method, fullPath)
       const existing = registeredRoutes.get(routeKey)
 
       if (existing) {
-        throw new Error(`[router] 路由重复：${routeKey}（${existing} 与 ${target.name}.${key}）`)
+        throw new Error(`[router] 路由重复：${method} ${fullPath}（${existing} 与 ${target.name}.${key}）`)
       }
 
       registeredRoutes.set(routeKey, `${target.name}.${key}`)

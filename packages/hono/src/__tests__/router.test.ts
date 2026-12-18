@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import type { Context } from 'hono'
 import { z } from 'zod'
 
-import { Body, Controller, Form, Get, Module, Post, Query, Use, createRoot, errorHandler } from '..'
+import { Body, Controller, Form, Get, Module, Param, Post, Query, Use, createRoot, errorHandler } from '..'
 
 /** 覆盖前缀拼接、动态参数、静态路由优先、入参顺序与类/方法级中间件 */
 @Controller('demo')
@@ -66,6 +66,12 @@ export class DemoController {
   )
   upload(form: { title: string; tags?: string[]; file?: File }) {
     return { title: form.title, tags: form.tags ?? [], fileName: form.file?.name ?? null, size: form.file?.size ?? 0 }
+  }
+
+  @Get('params/:id/:name')
+  @Param()
+  rawParams(params: Record<string, string>) {
+    return params
   }
 }
 
@@ -143,6 +149,17 @@ test('@Body 收到非法 JSON 时返回 400 与中文文案', async () => {
 
   expect(response.status).toBe(400)
   await expect(response.json()).resolves.toEqual({ code: 400, message: '请求体不是合法的 JSON', data: null })
+})
+
+test('@Param() 不传 schema 时直接读取路由动态参数', async () => {
+  const response = await app.request('/api/demo/params/42/demo')
+
+  expect(response.status).toBe(200)
+  await expect(response.json()).resolves.toEqual({
+    code: 0,
+    message: 'ok',
+    data: { id: '42', name: 'demo' },
+  })
 })
 
 test('@Form 解析 multipart 表单、合并重复字段并保留 File', async () => {

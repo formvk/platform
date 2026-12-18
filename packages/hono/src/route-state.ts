@@ -42,3 +42,23 @@ export function joinPath(...parts: string[]): string {
   const segments = parts.flatMap(part => part.split('/')).filter(Boolean)
   return `/${segments.join('/')}`
 }
+
+/**
+ * 路由冲突判定用的归一化模式：路径参数名不同但结构相同视为冲突（如 :id 与 :name），
+ * 保留参数上的正则约束（:id{[0-9]+} 与 :name{[a-z]+} 不算冲突）。
+ */
+export function routeConflictKey(method: string, path: string): string {
+  const pattern = path
+    .split('/')
+    .map(segment => {
+      if (!segment.startsWith(':')) {
+        return segment
+      }
+
+      const constraintIndex = segment.indexOf('{')
+      return constraintIndex === -1 ? ':' : `:${segment.slice(constraintIndex)}`
+    })
+    .join('/')
+
+  return `${method} ${pattern}`
+}

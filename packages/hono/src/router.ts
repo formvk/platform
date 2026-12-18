@@ -63,9 +63,17 @@ export function Query<T>(schema: ZodType<T>) {
   return createInputDecorator('query', async context => validate(schema, context.req.query()))
 }
 
-/** 校验路径参数：路径参数同样是字符串，需要数字等类型时在 schema 里用 z.coerce */
-export function Param<T>(schema: ZodType<T>) {
-  return createInputDecorator('param', async context => validate(schema, context.req.param()))
+/**
+ * 读取路由动态参数：不传 schema 时直接返回全部路径参数（Record<string, string>），
+ * 传入 schema 时按 schema 校验；路径参数是字符串，需要数字等类型时在 schema 里用 z.coerce。
+ */
+export function Param<T>(schema: ZodType<T>): (value: Function, context: ClassMethodDecoratorContext) => void
+export function Param(): (value: Function, context: ClassMethodDecoratorContext) => void
+export function Param<T>(schema?: ZodType<T>) {
+  return createInputDecorator('param', async context => {
+    const params = context.req.param()
+    return schema ? validate(schema, params) : params
+  })
 }
 
 /** 声明控制器前缀，并把成员方法上的 @Get / @Post 等收集成路由表 */
